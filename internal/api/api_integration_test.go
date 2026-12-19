@@ -253,7 +253,45 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 	}
 	_ = extHealth.Body.Close()
 
-	// Step F: Enable Proxlane HTTP Tunnel for External API & run Proxlane Doctor
+	// Step F: Verify ActiveTunnels sync distinguishes Proxpanel's own `proxpanel-*` sessions from external Launcher/CLI sessions
+	pxMock.SetActiveTunnelsForToken("pxl_plus_live_token_9999", []proxlane.RemoteActiveTunnel{
+		{
+			ID:          "tun_local_extapi",
+			Protocol:    "http",
+			PublicURL:   "https://panel-ext-api.proxlane.com",
+			Hostname:    "panel-ext-api.proxlane.com",
+			RemotePort:  443,
+			ProfileName: "proxpanel-extapi/external-api",
+			ConnectedAt: "2026-12-20T00:00:00.000Z",
+		},
+		{
+			ID:          "tun_external_launcher",
+			Protocol:    "tcp",
+			PublicURL:   "tcp://laptop.tcp.proxlane.com:31234",
+			Hostname:    "laptop.tcp.proxlane.com",
+			RemotePort:  31234,
+			ProfileName: "windows-launcher/dev-ssh",
+			ConnectedAt: "2026-12-20T00:01:00.000Z",
+		},
+	})
+	syncReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/admin/proxlane/sync", nil)
+	for _, ck := range cookies {
+		syncReq.AddCookie(ck)
+	}
+	syncResp, err := http.DefaultClient.Do(syncReq)
+	if err != nil || syncResp.StatusCode != http.StatusOK {
+		t.Fatalf("proxlane sync failed: status=%v err=%v", syncResp.StatusCode, err)
+	}
+	var syncOv struct {
+		ExternalActiveTunnels int `json:"external_active_tunnels"`
+	}
+	_ = json.NewDecoder(syncResp.Body).Decode(&syncOv)
+	_ = syncResp.Body.Close()
+	if syncOv.ExternalActiveTunnels != 1 {
+		t.Fatalf("expected external_active_tunnels=1 (excluding proxpanel-extapi), got %d", syncOv.ExternalActiveTunnels)
+	}
+
+	// Step G: Enable Proxlane HTTP Tunnel for External API & run Proxlane Doctor
 	extTunReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"assignment_mode":"reserved"}`)))
 	extTunReq.Header.Set("Content-Type", "application/json")
 	for _, ck := range cookies {

@@ -1,6 +1,7 @@
 package proxlane
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,16 +20,39 @@ type FileConfig struct {
 }
 
 type TunnelEntry struct {
-	Protocol   string `yaml:"protocol"`
-	Local      string `yaml:"local"`
-	Subdomain  string `yaml:"subdomain,omitempty"`
-	RemotePort int    `yaml:"remote-port,omitempty"`
-	ExpiresIn  string `yaml:"expires-in,omitempty"`
+	Protocol   string            `yaml:"protocol"`
+	Local      string            `yaml:"local"`
+	Routes     map[string]string `yaml:"routes,omitempty"`
+	Subdomain  string            `yaml:"subdomain,omitempty"`
+	RemotePort int               `yaml:"remote-port,omitempty"`
+	ExpiresIn  string            `yaml:"expires-in,omitempty"`
 }
 
-// RenderYAML generates a clean per-server proxlane.yml document.
+// RenderYAML generates a strict, schema-compliant per-server proxlane.yml document.
+// Per Proxlane's proxlane.yml spec:
+// - `subdomain` is allowed ONLY on `http` and `tcp` (stripped on `udp`).
+// - `remote-port` is allowed ONLY on `tcp` and `udp` (stripped on `http`).
+// - `routes` is allowed ONLY on `http`.
 func RenderYAML(serverID string, cfg FileConfig) ([]byte, error) {
-	body, err := yaml.Marshal(cfg)
+	sanitized := FileConfig{
+		Tunnels: make(map[string]TunnelEntry, len(cfg.Tunnels)),
+	}
+	for k, entry := range cfg.Tunnels {
+		proto := strings.ToLower(strings.TrimSpace(entry.Protocol))
+		entry.Protocol = proto
+		switch proto {
+		case "http":
+			entry.RemotePort = 0
+		case "tcp":
+			entry.Routes = nil
+		case "udp":
+			entry.Subdomain = ""
+			entry.Routes = nil
+		}
+		sanitized.Tunnels[k] = entry
+	}
+
+	body, err := yaml.Marshal(sanitized)
 	if err != nil {
 		return nil, err
 	}
@@ -36,32 +60,45 @@ func RenderYAML(serverID string, cfg FileConfig) ([]byte, error) {
 	return append([]byte(header), body...), nil
 }
 
-// JSONLEvent represents a structured output line from `proxlane start --log-format json`.
+// JSONLEvent represents a structured stdout line from `proxlane start --log-format json`.
+// Matches Proxlane's agent-integration.md Section 3.
 type JSONLEvent struct {
-	Event      string `json:"event"` // tunnel_ready | tunnel_reconnecting | tunnel_error
+	Event      string `json:"event"` // tunnel_ready | tunnel_reconnecting | tunnel_stopped | tunnel_error
 	Tunnel     string `json:"tunnel"`
+	TunnelID   string `json:"tunnel_id,omitempty"`
 	Protocol   string `json:"protocol,omitempty"`
+	PublicURL  string `json:"public_url,omitempty"`
 	PublicHost string `json:"public_host,omitempty"`
 	PublicPort int    `json:"public_port,omitempty"`
-	PublicURL  string `json:"public_url,omitempty"`
 	Reserved   bool   `json:"reserved,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	Error      string `json:"error,omitempty"`
+	RetryInMs  int64  `json:"retry_in_ms,omitempty"`
 	Code       string `json:"code,omitempty"`
 	Message    string `json:"message,omitempty"`
 }
 
-// MockServer simulates the Proxlane Control API (P0/P1 spec) for standalone development and automated tests.
+// MockServer simulates the Proxlane Control API (`agent-integration.md`) for standalone development and automated tests.
 type MockServer struct {
-	mu        sync.Mutex
-	nextPort  int
-	endpoints map[string][]RemoteEndpoint
+	mu            sync.Mutex
+	nextPort      int
+	endpoints     map[string][]RemoteEndpoint
+	activeTunnels map[string][]RemoteActiveTunnel
 }
 
 func NewMockServer() *MockServer {
 	return &MockServer{
-		nextPort:  12010,
-		endpoints: make(map[string][]RemoteEndpoint),
+		nextPort:      12010,
+		endpoints:     make(map[string][]RemoteEndpoint),
+		activeTunnels: make(map[string][]RemoteActiveTunnel),
 	}
+}
+
+// SetActiveTunnelsForToken allows automated tests to simulate active tunnels (including external Launcher/CLI sessions) on a token.
+func (m *MockServer) SetActiveTunnelsForToken(token string, tunnels []RemoteActiveTunnel) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activeTunnels[strings.TrimSpace(token)] = append([]RemoteActiveTunnel{}, tunnels...)
 }
 
 func (m *MockServer) Handler() http.Handler {
@@ -80,6 +117,8 @@ func extractBearer(r *http.Request) string {
 	return strings.TrimSpace(auth[7:])
 }
 
+func boolPtr(v bool) *bool { return &v }
+
 func (m *MockServer) ensureSeededLocked(token, plan string) []RemoteEndpoint {
 	if eps, ok := m.endpoints[token]; ok {
 		return eps
@@ -88,77 +127,125 @@ func (m *MockServer) ensureSeededLocked(token, plan string) []RemoteEndpoint {
 	switch plan {
 	case "plus":
 		seeded = []RemoteEndpoint{
-			{ID: "ep_plus_http_1", Protocol: "http", Subdomain: "panel-ext-api", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com"},
-			{ID: "ep_plus_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby", RemotePort: 12001, PublicHost: "mc-lobby.proxlane.com"},
+			{
+				ID: "ep_plus_http_1", Protocol: "http", Subdomain: "panel-ext-api",
+				Hostname: "panel-ext-api.proxlane.com", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com",
+				Verified: boolPtr(true),
+			},
+			{
+				ID: "ep_plus_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby",
+				Hostname: "mc-lobby.tcp.proxlane.com", RemotePort: 12001, PublicHost: "mc-lobby.tcp.proxlane.com",
+				Verified: boolPtr(true),
+			},
 		}
 	case "pro":
 		seeded = []RemoteEndpoint{
-			{ID: "ep_pro_http_1", Protocol: "http", Subdomain: "panel-ext-api", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com"},
-			{ID: "ep_pro_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby", RemotePort: 12001, PublicHost: "mc-lobby.proxlane.com"},
-			{ID: "ep_pro_tcp_2", Protocol: "tcp", Subdomain: "mc-survival", RemotePort: 12002, PublicHost: "mc-survival.proxlane.com"},
-			{ID: "ep_pro_udp_1", Protocol: "udp", Subdomain: "mc-voice", RemotePort: 22001, PublicHost: "mc-voice.proxlane.com"},
+			{
+				ID: "ep_pro_http_1", Protocol: "http", Subdomain: "panel-ext-api",
+				Hostname: "panel-ext-api.proxlane.com", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com",
+				Verified: boolPtr(true),
+			},
+			{
+				ID: "ep_pro_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby",
+				Hostname: "mc-lobby.tcp.proxlane.com", RemotePort: 12001, PublicHost: "mc-lobby.tcp.proxlane.com",
+				Verified: boolPtr(true),
+			},
+			{
+				ID: "ep_pro_tcp_2", Protocol: "tcp", Subdomain: "mc-survival",
+				Hostname: "mc-survival.tcp.proxlane.com", RemotePort: 12002, PublicHost: "mc-survival.tcp.proxlane.com",
+				Verified: boolPtr(true),
+			},
+			{
+				ID: "ep_pro_udp_1", Protocol: "udp", Subdomain: "",
+				Hostname: "udp.proxlane.com", RemotePort: 22001, PublicHost: "udp.proxlane.com",
+				Verified: boolPtr(true),
+			},
 		}
 	}
 	m.endpoints[token] = seeded
 	return seeded
 }
 
-func classifyMockPlan(token string) (plan string, valid bool) {
+func classifyMockPlan(token string) (plan string, status int) {
 	t := strings.ToLower(strings.TrimSpace(token))
 	if t == "" || strings.Contains(t, "invalid") || strings.Contains(t, "revoked") {
-		return "", false
+		return "", http.StatusUnauthorized
+	}
+	if strings.Contains(t, "suspended") {
+		return "", http.StatusForbidden
 	}
 	if strings.HasPrefix(t, "pxl_free") || strings.Contains(t, "free") {
-		return "free", true
+		return "free", http.StatusOK
 	}
 	if strings.HasPrefix(t, "pxl_plus") || strings.Contains(t, "plus") {
-		return "plus", true
+		return "plus", http.StatusOK
 	}
-	return "pro", true
+	return "pro", http.StatusOK
 }
 
 func (m *MockServer) handleOverview(w http.ResponseWriter, r *http.Request) {
 	token := extractBearer(r)
-	plan, valid := classifyMockPlan(token)
-	if !valid {
+	plan, httpStatus := classifyMockPlan(token)
+	if httpStatus == http.StatusUnauthorized {
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "AUTH_INVALID"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "UNAUTHORIZED"})
+		return
+	}
+	if httpStatus == http.StatusForbidden {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "ACCOUNT_SUSPENDED"})
 		return
 	}
 
 	m.mu.Lock()
 	eps := append([]RemoteEndpoint{}, m.ensureSeededLocked(token, plan)...)
+	act := append([]RemoteActiveTunnel{}, m.activeTunnels[token]...)
 	m.mu.Unlock()
 
+	byProto := map[string]int{"http": 0, "tcp": 0, "udp": 0}
+	for _, a := range act {
+		byProto[strings.ToLower(a.Protocol)]++
+	}
+
 	var resp OverviewResponse
-	resp.Account.ID = "acc_mock_01"
+	resp.Account.ID = "clx_mock_01"
 	resp.Account.Plan = plan
 	resp.Account.Status = "active"
-	resp.Usage.PeriodResetsAt = "2027-01-01T00:00:00Z"
+	resp.Usage.ActiveTunnelsTotal = len(act)
+	resp.Usage.ActiveTunnelsByProtocol = byProto
+	resp.Usage.PeriodStart = "2026-12-01T00:00:00.000Z"
+	resp.Usage.PeriodResetsAt = "2027-01-01T00:00:00.000Z"
 	resp.ReservedEndpoints = eps
+	resp.ActiveTunnels = act
 
 	switch plan {
 	case "free":
 		resp.Limits.ConcurrentTunnels = 1
+		resp.Limits.ProtocolTunnels = map[string]int{"http": 1, "tcp": 1, "udp": 0}
 		resp.Limits.UDPAllowed = false
 		resp.Limits.BandwidthLimitBytes = 5 * 1024 * 1024 * 1024
 		resp.Usage.BandwidthUsedBytes = 512 * 1024 * 1024
+		resp.Usage.BandwidthByProtocol = map[string]int64{"http": 0, "tcp": 512 * 1024 * 1024, "udp": 0}
 	case "plus":
 		resp.Limits.ConcurrentTunnels = 3
+		resp.Limits.ProtocolTunnels = map[string]int{"http": 3, "tcp": 3, "udp": 3}
 		resp.Limits.ReservedHTTP = 1
 		resp.Limits.ReservedTCP = 1
 		resp.Limits.ReservedUDP = 1
 		resp.Limits.UDPAllowed = true
 		resp.Limits.BandwidthLimitBytes = 50 * 1024 * 1024 * 1024
 		resp.Usage.BandwidthUsedBytes = 14 * 1024 * 1024 * 1024
+		resp.Usage.BandwidthByProtocol = map[string]int64{"http": 0, "tcp": 13 * 1024 * 1024 * 1024, "udp": 1 * 1024 * 1024 * 1024}
 	default:
 		resp.Limits.ConcurrentTunnels = 10
+		resp.Limits.ProtocolTunnels = map[string]int{"http": 10, "tcp": 10, "udp": 10}
 		resp.Limits.ReservedHTTP = 5
 		resp.Limits.ReservedTCP = 5
 		resp.Limits.ReservedUDP = 5
 		resp.Limits.UDPAllowed = true
 		resp.Limits.BandwidthLimitBytes = 200 * 1024 * 1024 * 1024
 		resp.Usage.BandwidthUsedBytes = 28 * 1024 * 1024 * 1024
+		resp.Usage.BandwidthByProtocol = map[string]int64{"http": 0, "tcp": 26 * 1024 * 1024 * 1024, "udp": 2 * 1024 * 1024 * 1024}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -171,9 +258,9 @@ func (m *MockServer) handleEndpoints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := extractBearer(r)
-	plan, valid := classifyMockPlan(token)
-	if !valid {
-		w.WriteHeader(http.StatusUnauthorized)
+	plan, st := classifyMockPlan(token)
+	if st != http.StatusOK {
+		w.WriteHeader(st)
 		return
 	}
 
@@ -211,19 +298,32 @@ func (m *MockServer) handleEndpoints(w http.ResponseWriter, r *http.Request) {
 
 	m.nextPort++
 	port := m.nextPort
-	if req.Protocol == "http" {
-		port = 443
-	}
 	sub := strings.TrimSpace(req.Subdomain)
-	if sub == "" {
-		sub = fmt.Sprintf("srv-%d", m.nextPort)
+	var host string
+	switch req.Protocol {
+	case "http":
+		port = 443
+		if sub == "" {
+			sub = fmt.Sprintf("app-%d", m.nextPort)
+		}
+		host = sub + ".proxlane.com"
+	case "udp":
+		sub = ""
+		host = "udp.proxlane.com"
+	default:
+		if sub == "" {
+			sub = fmt.Sprintf("srv-%d", m.nextPort)
+		}
+		host = sub + ".tcp.proxlane.com"
 	}
 	ep := RemoteEndpoint{
 		ID:         fmt.Sprintf("ep_%s_%d", req.Protocol, m.nextPort),
 		Protocol:   req.Protocol,
 		Subdomain:  sub,
+		Hostname:   host,
 		RemotePort: port,
-		PublicHost: sub + ".proxlane.com",
+		PublicHost: host,
+		Verified:   boolPtr(true),
 	}
 	m.endpoints[token] = append(eps, ep)
 
@@ -238,8 +338,8 @@ func (m *MockServer) handleEndpointByID(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	token := extractBearer(r)
-	if _, valid := classifyMockPlan(token); !valid {
-		w.WriteHeader(http.StatusUnauthorized)
+	if _, st := classifyMockPlan(token); st != http.StatusOK {
+		w.WriteHeader(st)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/agent/endpoints/")
@@ -256,68 +356,106 @@ func (m *MockServer) handleEndpointByID(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RunMockCLI simulates `proxlane start --config <path> --log-format json` for local development.
+// RunMockCLI simulates `proxlane start --config <path> --log-format json` matching agent-integration.md.
 func RunMockCLI(ctx context.Context, configPath string) error {
 	token := os.Getenv("PROXLANE_AGENT_TOKEN")
-	plan, valid := classifyMockPlan(token)
-	if !valid {
+	plan, st := classifyMockPlan(token)
+	if st == http.StatusUnauthorized {
 		ev, _ := json.Marshal(JSONLEvent{
 			Event:   "tunnel_error",
-			Code:    "AUTH_INVALID",
+			Code:    "AUTH_INVALID_TOKEN",
 			Message: "invalid or missing PROXLANE_AGENT_TOKEN",
 		})
 		fmt.Println(string(ev))
 		return fmt.Errorf("invalid token")
+	}
+	if st == http.StatusForbidden {
+		ev, _ := json.Marshal(JSONLEvent{
+			Event:   "tunnel_error",
+			Code:    "ACCOUNT_SUSPENDED",
+			Message: "account is suspended",
+		})
+		fmt.Println(string(ev))
+		return fmt.Errorf("account suspended")
 	}
 
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		return err
 	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
 	var cfg FileConfig
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
-		return err
+	if err := dec.Decode(&cfg); err != nil {
+		return fmt.Errorf("proxlane.yml validation failed: %w", err)
 	}
 
 	for name, entry := range cfg.Tunnels {
+		if entry.Protocol == "udp" && entry.Subdomain != "" {
+			return fmt.Errorf("proxlane.yml tunnel %q: subdomain is only allowed for http/tcp", name)
+		}
+		if entry.Protocol == "http" && entry.RemotePort > 0 {
+			return fmt.Errorf("proxlane.yml tunnel %q: remote-port is only allowed for tcp/udp", name)
+		}
 		if entry.Protocol == "udp" && plan == "free" {
 			ev, _ := json.Marshal(JSONLEvent{
-				Event:   "tunnel_error",
-				Tunnel:  name,
-				Code:    "UDP_NOT_ALLOWED",
-				Message: "UDP requires Plus or Pro plan",
+				Event:    "tunnel_error",
+				Tunnel:   name,
+				Protocol: "udp",
+				Code:     "PLAN_UDP_UNAVAILABLE",
+				Message:  "free plan does not allow udp tunnels",
 			})
 			fmt.Println(string(ev))
-			continue
+			return fmt.Errorf("PLAN_UDP_UNAVAILABLE")
 		}
 
-		host := "play.proxlane.com"
-		if entry.Subdomain != "" {
-			host = entry.Subdomain + ".proxlane.com"
-		} else {
-			h := fnv.New32a()
-			_, _ = h.Write([]byte(configPath + ":" + name))
-			host = fmt.Sprintf("play-%04x.proxlane.com", h.Sum32()&0xffff)
-		}
+		var host, pubURL string
 		port := entry.RemotePort
 		reserved := port > 0 || (entry.Protocol == "http" && entry.Subdomain != "")
-		pubURL := ""
-		if entry.Protocol == "http" {
+
+		switch entry.Protocol {
+		case "http":
+			if entry.Subdomain != "" {
+				host = entry.Subdomain + ".proxlane.com"
+			} else {
+				h := fnv.New32a()
+				_, _ = h.Write([]byte(configPath + ":" + name))
+				host = fmt.Sprintf("app-%04x.proxlane.com", h.Sum32()&0xffff)
+			}
 			port = 443
 			pubURL = "https://" + host
-		} else if port == 0 {
-			h := fnv.New32a()
-			_, _ = h.Write([]byte(name + ":" + entry.Local))
-			port = 30000 + int(h.Sum32()%20000)
+		case "udp":
+			host = "udp.proxlane.com"
+			if port == 0 {
+				h := fnv.New32a()
+				_, _ = h.Write([]byte(name + ":" + entry.Local))
+				port = 30000 + int(h.Sum32()%20000)
+			}
+			pubURL = fmt.Sprintf("udp://%s:%d", host, port)
+		default:
+			if entry.Subdomain != "" {
+				host = entry.Subdomain + ".tcp.proxlane.com"
+			} else {
+				h := fnv.New32a()
+				_, _ = h.Write([]byte(configPath + ":" + name))
+				host = fmt.Sprintf("play-%04x.tcp.proxlane.com", h.Sum32()&0xffff)
+			}
+			if port == 0 {
+				h := fnv.New32a()
+				_, _ = h.Write([]byte(name + ":" + entry.Local))
+				port = 30000 + int(h.Sum32()%20000)
+			}
+			pubURL = fmt.Sprintf("tcp://%s:%d", host, port)
 		}
 
 		ev, _ := json.Marshal(JSONLEvent{
 			Event:      "tunnel_ready",
 			Tunnel:     name,
+			TunnelID:   "tun_mock_" + name,
 			Protocol:   entry.Protocol,
+			PublicURL:  pubURL,
 			PublicHost: host,
 			PublicPort: port,
-			PublicURL:  pubURL,
 			Reserved:   reserved,
 		})
 		fmt.Println(string(ev))

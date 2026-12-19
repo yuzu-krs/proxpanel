@@ -77,6 +77,7 @@ type ProxlaneRepository interface {
 	ListReservedEndpoints(ctx context.Context) ([]domain.ReservedEndpoint, error)
 	FindFirstFreeReservedEndpoint(ctx context.Context, protocol string) (*domain.ReservedEndpoint, error)
 	CountActiveTunnelsInPanel(ctx context.Context, excludeTargetID string) (int, error)
+	CountActiveTunnelsByProtocolInPanel(ctx context.Context, excludeTargetID string) (map[string]int, error)
 	CountAssignedReservedByProtocol(ctx context.Context, protocol string) (int, error)
 
 	GetExternalAPITunnel(ctx context.Context) (*domain.ExternalAPITunnel, error)

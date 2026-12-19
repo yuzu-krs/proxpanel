@@ -489,7 +489,8 @@ func newMockProxlaneCmd() *cobra.Command {
 		},
 	})
 
-	var cfgPath, logFmt string
+	var cfgPath, clientCfgPath, clientName, logFmt string
+	var noLocalCheck, noAutoUpdate bool
 	startCmd := &cobra.Command{
 		Use: "start",
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -499,7 +500,11 @@ func newMockProxlaneCmd() *cobra.Command {
 		},
 	}
 	startCmd.Flags().StringVar(&cfgPath, "config", "proxlane.yml", "Path to proxlane.yml")
+	startCmd.Flags().StringVar(&clientCfgPath, "client-config", "", "Path to client.yaml")
+	startCmd.Flags().StringVar(&clientName, "client-name", "", "Session profile prefix")
 	startCmd.Flags().StringVar(&logFmt, "log-format", "json", "Output log format")
+	startCmd.Flags().BoolVar(&noLocalCheck, "no-local-check", false, "Disable periodic local TCP probes")
+	startCmd.Flags().BoolVar(&noAutoUpdate, "no-auto-update", false, "Disable automatic CLI update checks")
 	mockCmd.AddCommand(startCmd)
 	return mockCmd
 }

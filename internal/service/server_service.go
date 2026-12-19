@@ -276,8 +276,12 @@ func (c *Container) buildTunnelSpecs(ctx context.Context, ports []domain.ServerP
 		if p.TunnelEnabled && p.AssignmentMode == "reserved" && p.ReservedEndpointID != nil {
 			ep, err := c.Store.Proxlane().GetReservedEndpointByID(ctx, *p.ReservedEndpointID)
 			if err == nil {
-				ts.Subdomain = ep.Subdomain
-				ts.RemotePort = ep.RemotePort
+				if p.Protocol != "udp" {
+					ts.Subdomain = ep.Subdomain
+				}
+				if p.Protocol != "http" {
+					ts.RemotePort = ep.RemotePort
+				}
 			}
 		}
 		out = append(out, ts)

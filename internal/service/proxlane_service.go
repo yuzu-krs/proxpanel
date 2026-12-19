@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzu-krs/proxpanel/internal/domain"
 	"github.com/yuzu-krs/proxpanel/internal/nodegateway"
+	"github.com/yuzu-krs/proxpanel/internal/proxlane"
 	"github.com/yuzu-krs/proxpanel/internal/repository"
 	"github.com/yuzu-krs/proxpanel/internal/security"
 )
@@ -40,25 +41,29 @@ func (c *Container) GetProxlaneOverview(ctx context.Context, includeAdminDetails
 	}
 
 	ov := &domain.ProxlaneOverview{
-		Configured:           cfg.AgentTokenEnc != "",
-		PlanName:             cfg.PlanName,
-		SyncStatus:           cfg.SyncStatus,
-		UDPAllowed:           cfg.UDPAllowed,
-		UsedTunnelsPanel:     usedPanel,
-		UsedTunnelsTotal:     usedTotal,
-		MaxTunnels:           cfg.MaxConcurrentTunnels,
-		AvailableTunnels:     avail,
-		AssignedReservedHTTP: assignedHTTP,
-		MaxReservedHTTP:      cfg.MaxReservedHTTP,
-		AssignedReservedTCP:  assignedTCP,
-		MaxReservedTCP:       cfg.MaxReservedTCP,
-		AssignedReservedUDP:  assignedUDP,
-		MaxReservedUDP:       cfg.MaxReservedUDP,
-		BandwidthUsedBytes:   cfg.BandwidthUsedBytes,
-		BandwidthLimitBytes:  cfg.BandwidthLimitBytes,
-		CLIVersion:           c.Cfg.ProxlaneCLIVersion,
-		MockMode:             c.Cfg.MockProxlane,
-		LastSyncedAt:         cfg.LastSyncedAt,
+		Configured:            cfg.AgentTokenEnc != "",
+		PlanName:              cfg.PlanName,
+		AccountStatus:         cfg.AccountStatus,
+		SyncStatus:            cfg.SyncStatus,
+		UDPAllowed:            cfg.UDPAllowed,
+		UsedTunnelsPanel:      usedPanel,
+		ExternalActiveTunnels: cfg.ExternalActiveTunnels,
+		UsedTunnelsTotal:      usedTotal,
+		MaxTunnels:            cfg.MaxConcurrentTunnels,
+		ProtocolLimits:        cfg.ProtocolLimits,
+		AvailableTunnels:      avail,
+		AssignedReservedHTTP:  assignedHTTP,
+		MaxReservedHTTP:       cfg.MaxReservedHTTP,
+		AssignedReservedTCP:   assignedTCP,
+		MaxReservedTCP:        cfg.MaxReservedTCP,
+		AssignedReservedUDP:   assignedUDP,
+		MaxReservedUDP:        cfg.MaxReservedUDP,
+		BandwidthUsedBytes:    cfg.BandwidthUsedBytes,
+		BandwidthLimitBytes:   cfg.BandwidthLimitBytes,
+		PeriodResetsAt:        cfg.PeriodResetsAt,
+		CLIVersion:            c.Cfg.ProxlaneCLIVersion,
+		MockMode:              c.Cfg.MockProxlane,
+		LastSyncedAt:          cfg.LastSyncedAt,
 	}
 
 	if includeAdminDetails {
@@ -69,7 +74,7 @@ func (c *Container) GetProxlaneOverview(ctx context.Context, includeAdminDetails
 			}
 			ov.ExternalAPITunnel = extTun
 		}
-		ov.ActiveSessions = c.collectTunnelSessions(ctx, ov.ExternalAPITunnel)
+		ov.ActiveSessions = c.collectTunnelSessions(ctx, cfg, ov.ExternalAPITunnel)
 	}
 	eps, err := c.Store.Proxlane().ListReservedEndpoints(ctx)
 	if err == nil {
@@ -78,14 +83,25 @@ func (c *Container) GetProxlaneOverview(ctx context.Context, includeAdminDetails
 	return ov, nil
 }
 
-func (c *Container) collectTunnelSessions(ctx context.Context, extTun *domain.ExternalAPITunnel) []domain.ActiveTunnelSession {
+func (c *Container) collectTunnelSessions(ctx context.Context, cfg *domain.ProxlaneConfig, extTun *domain.ExternalAPITunnel) []domain.ActiveTunnelSession {
+	relayByProfile := make(map[string]domain.RelayActiveTunnel, len(cfg.RelayTunnels))
+	for _, rt := range cfg.RelayTunnels {
+		if rt.ProfileName != "" {
+			relayByProfile[rt.ProfileName] = rt
+		}
+	}
+
 	sessions := make([]domain.ActiveTunnelSession, 0)
 	if extTun != nil && extTun.Enabled {
+		prof := proxlane.ClientNameForTarget("__external_api__") + "/external-api"
+		rt := relayByProfile[prof]
 		sessions = append(sessions, domain.ActiveTunnelSession{
 			Kind:          "external_api",
 			TargetID:      "__external_api__",
 			TargetName:    "External Provisioning API (/api/external/v1)",
 			PortKey:       "external-api",
+			ProfileName:   prof,
+			RelayTunnelID: rt.ID,
 			Protocol:      "http",
 			LocalTarget:   extTun.LocalListenAddr,
 			Mode:          extTun.AssignmentMode,
@@ -96,30 +112,151 @@ func (c *Container) collectTunnelSessions(ctx context.Context, extTun *domain.Ex
 	}
 
 	servers, err := c.Store.Servers().ListAll(ctx)
-	if err != nil {
-		return sessions
-	}
-	for _, srv := range servers {
-		for _, p := range srv.Ports {
-			if !p.TunnelEnabled {
-				continue
+	if err == nil {
+		for _, srv := range servers {
+			clientName := proxlane.ClientNameForTarget(srv.ID)
+			for _, p := range srv.Ports {
+				if !p.TunnelEnabled {
+					continue
+				}
+				prof := clientName + "/" + p.PortKey
+				rt := relayByProfile[prof]
+				sessions = append(sessions, domain.ActiveTunnelSession{
+					Kind:          "game_server",
+					TargetID:      srv.ID,
+					TargetName:    srv.Name,
+					PortKey:       p.PortKey,
+					ProfileName:   prof,
+					RelayTunnelID: rt.ID,
+					Protocol:      p.Protocol,
+					LocalTarget:   fmt.Sprintf("container:%d", p.ContainerPort),
+					Mode:          p.AssignmentMode,
+					ExpiresIn:     p.ExpiresIn,
+					Status:        p.TunnelStatus,
+					PublicAddress: p.PublicAddress,
+					ErrorMessage:  p.LastErrorMessage,
+				})
 			}
-			sessions = append(sessions, domain.ActiveTunnelSession{
-				Kind:          "game_server",
-				TargetID:      srv.ID,
-				TargetName:    srv.Name,
-				PortKey:       p.PortKey,
-				Protocol:      p.Protocol,
-				LocalTarget:   fmt.Sprintf("container:%d", p.ContainerPort),
-				Mode:          p.AssignmentMode,
-				ExpiresIn:     p.ExpiresIn,
-				Status:        p.TunnelStatus,
-				PublicAddress: p.PublicAddress,
-				ErrorMessage:  p.LastErrorMessage,
-			})
 		}
 	}
+
+	// Include external sessions running on other devices (Windows Launcher / CLI / secondary panels) reported by Proxlane Overview API
+	for _, rt := range cfg.RelayTunnels {
+		if !rt.IsExternal {
+			continue
+		}
+		label := rt.ProfileName
+		if label == "" {
+			label = "External Device / CLI"
+		}
+		pubAddr := rt.PublicURL
+		if rt.Protocol != "http" && rt.Hostname != "" && rt.RemotePort > 0 {
+			pubAddr = fmt.Sprintf("%s:%d", rt.Hostname, rt.RemotePort)
+		}
+		sessions = append(sessions, domain.ActiveTunnelSession{
+			Kind:          "external_device",
+			TargetID:      rt.ID,
+			TargetName:    label,
+			PortKey:       "external",
+			ProfileName:   rt.ProfileName,
+			RelayTunnelID: rt.ID,
+			Protocol:      rt.Protocol,
+			LocalTarget:   "external-device",
+			Mode:          "external",
+			Status:        domain.TunnelStatusConnected,
+			PublicAddress: pubAddr,
+		})
+	}
+
 	return sessions
+}
+
+func (c *Container) applyRemoteOverview(ctx context.Context, cfg *domain.ProxlaneConfig, remoteOv *proxlane.OverviewResponse, now time.Time) []domain.ReservedEndpoint {
+	localPrefixes := map[string]struct{}{
+		proxlane.ClientNameForTarget("__external_api__"): {},
+	}
+	if servers, err := c.Store.Servers().ListAll(ctx); err == nil {
+		for _, srv := range servers {
+			localPrefixes[proxlane.ClientNameForTarget(srv.ID)] = struct{}{}
+		}
+	}
+
+	extTotal := 0
+	extByProto := map[string]int{"http": 0, "tcp": 0, "udp": 0}
+	relaySessions := make([]domain.RelayActiveTunnel, 0, len(remoteOv.ActiveTunnels))
+	for _, at := range remoteOv.ActiveTunnels {
+		proto := strings.ToLower(strings.TrimSpace(at.Protocol))
+		prefix := strings.TrimSpace(at.ProfileName)
+		if slash := strings.IndexByte(prefix, '/'); slash >= 0 {
+			prefix = prefix[:slash]
+		}
+		_, isLocal := localPrefixes[prefix]
+		if !isLocal {
+			extTotal++
+			if proto != "" {
+				extByProto[proto]++
+			}
+		}
+		relaySessions = append(relaySessions, domain.RelayActiveTunnel{
+			ID:          at.ID,
+			Protocol:    proto,
+			PublicURL:   at.PublicURL,
+			Hostname:    at.Hostname,
+			RemotePort:  at.RemotePort,
+			ProfileName: at.ProfileName,
+			ConnectedAt: at.ConnectedAt,
+			IsExternal:  !isLocal,
+		})
+	}
+	if len(remoteOv.ActiveTunnels) == 0 && remoteOv.Usage.ActiveTunnelsTotal > 0 {
+		usedPanel, _ := c.Store.Proxlane().CountActiveTunnelsInPanel(ctx, "")
+		if remoteOv.Usage.ActiveTunnelsTotal > usedPanel {
+			extTotal = remoteOv.Usage.ActiveTunnelsTotal - usedPanel
+		}
+	}
+
+	acctStatus := strings.TrimSpace(remoteOv.Account.Status)
+	if acctStatus == "" {
+		acctStatus = "active"
+	}
+
+	cfg.PlanName = remoteOv.Account.Plan
+	cfg.AccountStatus = acctStatus
+	cfg.MaxConcurrentTunnels = remoteOv.Limits.ConcurrentTunnels
+	cfg.ProtocolLimits = remoteOv.Limits.ProtocolTunnels
+	cfg.MaxReservedHTTP = remoteOv.Limits.ReservedHTTP
+	cfg.MaxReservedTCP = remoteOv.Limits.ReservedTCP
+	cfg.MaxReservedUDP = remoteOv.Limits.ReservedUDP
+	cfg.UDPAllowed = remoteOv.Limits.UDPAllowed
+	cfg.ExternalActiveTunnels = extTotal
+	cfg.ExternalByProtocol = extByProto
+	cfg.RelayTunnels = relaySessions
+	cfg.BandwidthUsedBytes = remoteOv.Usage.BandwidthUsedBytes
+	cfg.BandwidthLimitBytes = remoteOv.Limits.BandwidthLimitBytes
+	cfg.PeriodResetsAt = remoteOv.Usage.PeriodResetsAt
+	cfg.SyncStatus = "synced"
+	cfg.LastSyncedAt = &now
+
+	domainEps := make([]domain.ReservedEndpoint, 0, len(remoteOv.ReservedEndpoints))
+	for _, re := range remoteOv.ReservedEndpoints {
+		pubHost := re.ResolvedPublicHost()
+		hostname := strings.TrimSpace(re.Hostname)
+		if hostname == "" {
+			hostname = pubHost
+		}
+		domainEps = append(domainEps, domain.ReservedEndpoint{
+			RemoteEndpointID: re.ID,
+			Protocol:         strings.ToLower(strings.TrimSpace(re.Protocol)),
+			Subdomain:        strings.TrimSpace(re.Subdomain),
+			Hostname:         hostname,
+			RemotePort:       re.RemotePort,
+			PublicHost:       pubHost,
+			CustomDomain:     re.CustomDomain,
+			Verified:         re.IsVerified(),
+			SyncedAt:         now,
+		})
+	}
+	return domainEps
 }
 
 func (c *Container) SetProxlaneToken(ctx context.Context, plainToken string) (*domain.ProxlaneOverview, error) {
@@ -139,32 +276,11 @@ func (c *Container) SetProxlaneToken(ctx context.Context, plainToken string) (*d
 	}
 	now := domain.NowUTC()
 	cfg := &domain.ProxlaneConfig{
-		ID:                   "default",
-		AgentTokenEnc:        enc,
-		TokenMasked:          security.MaskSecret(trimmed),
-		PlanName:             remoteOv.Account.Plan,
-		MaxConcurrentTunnels: remoteOv.Limits.ConcurrentTunnels,
-		MaxReservedHTTP:      remoteOv.Limits.ReservedHTTP,
-		MaxReservedTCP:       remoteOv.Limits.ReservedTCP,
-		MaxReservedUDP:       remoteOv.Limits.ReservedUDP,
-		UDPAllowed:           remoteOv.Limits.UDPAllowed,
-		BandwidthUsedBytes:   remoteOv.Usage.BandwidthUsedBytes,
-		BandwidthLimitBytes:  remoteOv.Limits.BandwidthLimitBytes,
-		SyncStatus:           "synced",
-		LastSyncedAt:         &now,
+		ID:            "default",
+		AgentTokenEnc: enc,
+		TokenMasked:   security.MaskSecret(trimmed),
 	}
-
-	domainEps := make([]domain.ReservedEndpoint, 0, len(remoteOv.ReservedEndpoints))
-	for _, re := range remoteOv.ReservedEndpoints {
-		domainEps = append(domainEps, domain.ReservedEndpoint{
-			RemoteEndpointID: re.ID,
-			Protocol:         re.Protocol,
-			Subdomain:        re.Subdomain,
-			RemotePort:       re.RemotePort,
-			PublicHost:       re.PublicHost,
-			SyncedAt:         now,
-		})
-	}
+	domainEps := c.applyRemoteOverview(ctx, cfg, remoteOv, now)
 
 	err = c.Store.WithTx(ctx, func(tx repository.Store) error {
 		if err := tx.Proxlane().SaveConfig(ctx, cfg); err != nil {
@@ -195,8 +311,16 @@ func (c *Container) SyncProxlaneOverview(ctx context.Context) (*domain.ProxlaneO
 	remoteOv, syncErr := c.PxClient.GetOverview(ctx, plain)
 	if syncErr != nil {
 		var appErr *domain.AppError
-		if errors.As(syncErr, &appErr) && appErr.Code == "PROXLANE_AUTH_INVALID" {
-			cfg.SyncStatus = "auth_error"
+		if errors.As(syncErr, &appErr) {
+			switch appErr.Code {
+			case "PROXLANE_AUTH_INVALID":
+				cfg.SyncStatus = "auth_error"
+			case "PROXLANE_ACCOUNT_SUSPENDED":
+				cfg.SyncStatus = "auth_error"
+				cfg.AccountStatus = "suspended"
+			default:
+				cfg.SyncStatus = "degraded"
+			}
 		} else {
 			cfg.SyncStatus = "degraded"
 		}
@@ -205,28 +329,7 @@ func (c *Container) SyncProxlaneOverview(ctx context.Context) (*domain.ProxlaneO
 	}
 
 	now := domain.NowUTC()
-	cfg.PlanName = remoteOv.Account.Plan
-	cfg.MaxConcurrentTunnels = remoteOv.Limits.ConcurrentTunnels
-	cfg.MaxReservedHTTP = remoteOv.Limits.ReservedHTTP
-	cfg.MaxReservedTCP = remoteOv.Limits.ReservedTCP
-	cfg.MaxReservedUDP = remoteOv.Limits.ReservedUDP
-	cfg.UDPAllowed = remoteOv.Limits.UDPAllowed
-	cfg.BandwidthUsedBytes = remoteOv.Usage.BandwidthUsedBytes
-	cfg.BandwidthLimitBytes = remoteOv.Limits.BandwidthLimitBytes
-	cfg.SyncStatus = "synced"
-	cfg.LastSyncedAt = &now
-
-	domainEps := make([]domain.ReservedEndpoint, 0, len(remoteOv.ReservedEndpoints))
-	for _, re := range remoteOv.ReservedEndpoints {
-		domainEps = append(domainEps, domain.ReservedEndpoint{
-			RemoteEndpointID: re.ID,
-			Protocol:         re.Protocol,
-			Subdomain:        re.Subdomain,
-			RemotePort:       re.RemotePort,
-			PublicHost:       re.PublicHost,
-			SyncedAt:         now,
-		})
-	}
+	domainEps := c.applyRemoteOverview(ctx, cfg, remoteOv, now)
 	_ = c.Store.WithTx(ctx, func(tx repository.Store) error {
 		if err := tx.Proxlane().SaveConfig(ctx, cfg); err != nil {
 			return err
@@ -242,9 +345,10 @@ func (c *Container) UnlinkProxlaneToken(ctx context.Context) error {
 	}
 	_ = c.Store.Proxlane().UpdateExternalAPITunnelRuntime(ctx, domain.TunnelStatusStopped, "", "", "")
 	cfg := &domain.ProxlaneConfig{
-		ID:         "default",
-		PlanName:   "unconfigured",
-		SyncStatus: "unconfigured",
+		ID:            "default",
+		PlanName:      "unconfigured",
+		AccountStatus: "active",
+		SyncStatus:    "unconfigured",
 	}
 	return c.Store.Proxlane().SaveConfig(ctx, cfg)
 }
@@ -262,12 +366,20 @@ func (c *Container) ReserveProxlaneEndpoint(ctx context.Context, protocol, subdo
 	if err != nil {
 		return nil, err
 	}
+	pubHost := remoteEp.ResolvedPublicHost()
+	hostname := strings.TrimSpace(remoteEp.Hostname)
+	if hostname == "" {
+		hostname = pubHost
+	}
 	ep := &domain.ReservedEndpoint{
 		RemoteEndpointID: remoteEp.ID,
 		Protocol:         remoteEp.Protocol,
 		Subdomain:        remoteEp.Subdomain,
+		Hostname:         hostname,
 		RemotePort:       remoteEp.RemotePort,
-		PublicHost:       remoteEp.PublicHost,
+		PublicHost:       pubHost,
+		CustomDomain:     remoteEp.CustomDomain,
+		Verified:         remoteEp.IsVerified(),
 		SyncedAt:         domain.NowUTC(),
 	}
 	if err := c.Store.Proxlane().CreateReservedEndpoint(ctx, ep); err != nil {
@@ -319,7 +431,6 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 		cur.LocalListenAddr = listenAddr
 
 		if in.Enabled {
-			// Check concurrent tunnel slot availability (1 HTTP tunnel slot)
 			pseudoPorts := []domain.ServerPort{{Protocol: "http", TunnelEnabled: true}}
 			if err := c.validateTunnelQuotaTx(ctx, tx, "__external_api__", pseudoPorts); err != nil {
 				return err
@@ -339,11 +450,10 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 					}
 					cur.ReservedEndpointID = &ep.ID
 				} else {
-					// Keep existing if already HTTP, else find free HTTP endpoint
 					if cur.ReservedEndpointID == nil {
 						freeEp, freeErr := tx.Proxlane().FindFirstFreeReservedEndpoint(ctx, "http")
 						if freeErr != nil {
-							return domain.ErrConflict("PROXLANE_RESERVED_SLOT_EXHAUSTED", "利用可能な予約HTTPエンドポイントの空き枠がありません（先にHTTP枠を予約するか動的モードを選択してください）。", nil)
+							return domain.ErrConflict("PROXLANE_RESERVED_SLOT_EXHAUSTED", "利用可能な予約HTTPエンドポイントの空き枠がありません（Proxlaneダッシュボードで予約して同期するか、動的モードを選択してください）。", nil)
 						}
 						cur.ReservedEndpointID = &freeEp.ID
 					}
@@ -456,17 +566,22 @@ func (c *Container) RunProxlaneDoctor(ctx context.Context) (*domain.ProxlaneDoct
 	if apiErr != nil {
 		rep.SummaryStatus = "error"
 		rep.Checks = append(rep.Checks, domain.ProxlaneDoctorCheck{
-			Name:   "Proxlane Control API",
+			Name:   "Proxlane Control API (/api/v1/agent/overview)",
 			Status: "fail",
 			Detail: apiErr.Error(),
 		})
 	} else {
 		rep.APIReachable = true
 		rep.PlanName = remoteOv.Account.Plan
+		apiSt := "pass"
+		if remoteOv.Account.Status == "suspended" {
+			apiSt = "fail"
+			rep.SummaryStatus = "error"
+		}
 		rep.Checks = append(rep.Checks, domain.ProxlaneDoctorCheck{
-			Name:   "Proxlane Control API",
-			Status: "pass",
-			Detail: fmt.Sprintf("Authenticated (plan=%s, latency=%dms)", strings.ToUpper(remoteOv.Account.Plan), rep.APILatencyMs),
+			Name:   "Proxlane Control API (/api/v1/agent/overview)",
+			Status: apiSt,
+			Detail: fmt.Sprintf("Authenticated (plan=%s, status=%s, latency=%dms)", strings.ToUpper(remoteOv.Account.Plan), remoteOv.Account.Status, rep.APILatencyMs),
 		})
 	}
 
@@ -483,7 +598,7 @@ func (c *Container) RunProxlaneDoctor(ctx context.Context) (*domain.ProxlaneDoct
 		rep.Checks = append(rep.Checks, domain.ProxlaneDoctorCheck{
 			Name:   "Tunnel Slot Headroom",
 			Status: qStatus,
-			Detail: fmt.Sprintf("Active %d / %d (Available: %d)", ov.UsedTunnelsTotal, ov.MaxTunnels, ov.AvailableTunnels),
+			Detail: fmt.Sprintf("Active %d / %d (Panel: %d, External: %d, Available: %d)", ov.UsedTunnelsTotal, ov.MaxTunnels, ov.UsedTunnelsPanel, ov.ExternalActiveTunnels, ov.AvailableTunnels),
 		})
 
 		bwPct := int64(0)
@@ -533,14 +648,17 @@ func (c *Container) RunProxlaneDoctor(ctx context.Context) (*domain.ProxlaneDoct
 	return rep, nil
 }
 
-// validateTunnelQuotaTx checks Proxlane plan constraints inside a repository transaction to prevent quota races.
+// validateTunnelQuotaTx checks Proxlane plan constraints (concurrent & per-protocol limits) inside a repository transaction.
 func (c *Container) validateTunnelQuotaTx(ctx context.Context, tx repository.Store, excludeTargetID string, ports []domain.ServerPort) error {
 	enabledCount := 0
 	needsUDP := false
+	reqByProto := map[string]int{}
 	for _, p := range ports {
 		if p.TunnelEnabled {
 			enabledCount++
-			if p.Protocol == "udp" {
+			proto := strings.ToLower(strings.TrimSpace(p.Protocol))
+			reqByProto[proto]++
+			if proto == "udp" {
 				needsUDP = true
 			}
 		}
@@ -555,6 +673,9 @@ func (c *Container) validateTunnelQuotaTx(ctx context.Context, tx repository.Sto
 	}
 	if cfg.AgentTokenEnc == "" {
 		return domain.NewError(409, "PROXLANE_UNCONFIGURED", "外部公開を有効にするには、管理画面で Proxlane Automation Token を連携してください。", nil)
+	}
+	if cfg.AccountStatus == "suspended" {
+		return domain.NewError(403, "PROXLANE_ACCOUNT_SUSPENDED", "Proxlane アカウントが停止中 (ACCOUNT_SUSPENDED) のため公開を開始できません。", nil)
 	}
 	if needsUDP && !cfg.UDPAllowed {
 		return domain.NewError(422, "PROXLANE_UDP_NOT_ALLOWED", "現在の Proxlane 契約プラン（Free）では UDP トンネルは利用できません。Plus / Pro プランが必要です。", nil)
@@ -571,6 +692,28 @@ func (c *Container) validateTunnelQuotaTx(ctx context.Context, tx repository.Sto
 			"active":    activeOther + cfg.ExternalActiveTunnels,
 			"requested": enabledCount,
 		})
+	}
+
+	if len(cfg.ProtocolLimits) > 0 {
+		panelByProto, err := tx.Proxlane().CountActiveTunnelsByProtocolInPanel(ctx, excludeTargetID)
+		if err != nil {
+			return err
+		}
+		for proto, reqCnt := range reqByProto {
+			limit, hasLimit := cfg.ProtocolLimits[proto]
+			if !hasLimit {
+				continue
+			}
+			protoActive := panelByProto[proto] + cfg.ExternalByProtocol[proto]
+			if protoActive+reqCnt > limit {
+				return domain.ErrConflict("PROXLANE_PROTOCOL_QUOTA_EXCEEDED", fmt.Sprintf("Proxlane の %s プロトコル別トンネル上限 (%d枠) に達しています。", strings.ToUpper(proto), limit), map[string]any{
+					"protocol":  proto,
+					"limit":     limit,
+					"active":    protoActive,
+					"requested": reqCnt,
+				})
+			}
+		}
 	}
 	return nil
 }

@@ -16,8 +16,11 @@ export interface ReservedEndpoint {
   remote_endpoint_id: string;
   protocol: 'http' | 'tcp' | 'udp';
   subdomain: string;
+  hostname?: string;
   remote_port: number;
   public_host: string;
+  custom_domain: boolean;
+  verified: boolean;
   notes: string;
   assigned_server_id?: string;
   assigned_server_name?: string;
@@ -37,10 +40,12 @@ export interface ExternalAPITunnel {
 }
 
 export interface ActiveTunnelSession {
-  kind: 'game_server' | 'external_api';
+  kind: 'game_server' | 'external_api' | 'external_device';
   target_id: string;
   target_name: string;
   port_key: string;
+  profile_name?: string;
+  relay_tunnel_id?: string;
   protocol: string;
   local_target: string;
   mode: string;
@@ -70,11 +75,14 @@ export interface ProxlaneOverview {
   configured: boolean;
   token_masked?: string;
   plan_name: string;
+  account_status?: string;
   sync_status: string;
   udp_allowed: boolean;
   used_tunnels_panel: number;
+  external_active_tunnels: number;
   used_tunnels_total: number;
   max_tunnels: number;
+  protocol_limits?: Record<string, number>;
   available_tunnels: number;
   assigned_reserved_http: number;
   max_reserved_http: number;
@@ -84,6 +92,7 @@ export interface ProxlaneOverview {
   max_reserved_udp: number;
   bandwidth_used_bytes: number;
   bandwidth_limit_bytes: number;
+  period_resets_at?: string;
   cli_version: string;
   mock_mode: boolean;
   last_synced_at?: string;

@@ -15,6 +15,7 @@ import (
 	"github.com/yuzu-krs/proxpanel/internal/domain"
 )
 
+// OverviewResponse matches `GET /api/v1/agent/overview` in Proxlane's agent-integration.md.
 type OverviewResponse struct {
 	Account struct {
 		ID     string `json:"id"`
@@ -22,27 +23,73 @@ type OverviewResponse struct {
 		Status string `json:"status"`
 	} `json:"account"`
 	Limits struct {
-		ConcurrentTunnels   int   `json:"concurrent_tunnels"`
-		ReservedHTTP        int   `json:"reserved_http"`
-		ReservedTCP         int   `json:"reserved_tcp"`
-		ReservedUDP         int   `json:"reserved_udp"`
-		UDPAllowed          bool  `json:"udp_allowed"`
-		BandwidthLimitBytes int64 `json:"bandwidth_limit_bytes"`
+		ConcurrentTunnels   int            `json:"concurrent_tunnels"`
+		ProtocolTunnels     map[string]int `json:"protocol_tunnels"`
+		ReservedHTTP        int            `json:"reserved_http"`
+		ReservedTCP         int            `json:"reserved_tcp"`
+		ReservedUDP         int            `json:"reserved_udp"`
+		UDPAllowed          bool           `json:"udp_allowed"`
+		BandwidthLimitBytes int64          `json:"bandwidth_limit_bytes"`
 	} `json:"limits"`
 	Usage struct {
-		ActiveTunnelsTotal int   `json:"active_tunnels_total"`
-		BandwidthUsedBytes int64 `json:"bandwidth_used_bytes"`
-		PeriodResetsAt     string `json:"period_resets_at"`
+		ActiveTunnelsTotal      int              `json:"active_tunnels_total"`
+		ActiveTunnelsByProtocol map[string]int   `json:"active_tunnels_by_protocol"`
+		BandwidthUsedBytes      int64            `json:"bandwidth_used_bytes"`
+		BandwidthByProtocol     map[string]int64 `json:"bandwidth_by_protocol"`
+		PeriodStart             string           `json:"period_start"`
+		PeriodResetsAt          string           `json:"period_resets_at"`
 	} `json:"usage"`
-	ReservedEndpoints []RemoteEndpoint `json:"reserved_endpoints"`
+	ReservedEndpoints []RemoteEndpoint     `json:"reserved_endpoints"`
+	ActiveTunnels     []RemoteActiveTunnel `json:"active_tunnels"`
 }
 
 type RemoteEndpoint struct {
-	ID         string `json:"id"`
-	Protocol   string `json:"protocol"`
-	Subdomain  string `json:"subdomain"`
-	RemotePort int    `json:"remote_port"`
-	PublicHost string `json:"public_host"`
+	ID           string `json:"id"`
+	Protocol     string `json:"protocol"`
+	Subdomain    string `json:"subdomain"`
+	Hostname     string `json:"hostname"`
+	RemotePort   int    `json:"remote_port"`
+	PublicHost   string `json:"public_host"`
+	CustomDomain bool   `json:"custom_domain"`
+	Verified     *bool  `json:"verified,omitempty"`
+	InUse        bool   `json:"in_use"`
+}
+
+func (re RemoteEndpoint) ResolvedPublicHost() string {
+	if h := strings.TrimSpace(re.PublicHost); h != "" {
+		return h
+	}
+	return strings.TrimSpace(re.Hostname)
+}
+
+func (re RemoteEndpoint) IsVerified() bool {
+	if re.Verified == nil {
+		return true
+	}
+	return *re.Verified
+}
+
+type RemoteActiveTunnel struct {
+	ID          string `json:"id"`
+	Protocol    string `json:"protocol"`
+	PublicURL   string `json:"public_url"`
+	Hostname    string `json:"hostname"`
+	RemotePort  int    `json:"remote_port"`
+	ProfileName string `json:"profile_name"`
+	ConnectedAt string `json:"connected_at"`
+}
+
+// ClientNameForTarget returns the deterministic `--client-name` value used for `proxlane start`,
+// producing `TunnelSession.profileName` entries of the form `proxpanel-<shortID>/<portKey>`.
+func ClientNameForTarget(targetID string) string {
+	if targetID == "__external_api__" {
+		return "proxpanel-extapi"
+	}
+	short := strings.ToLower(domain.ShortID(targetID))
+	if short == "" {
+		return "proxpanel-srv"
+	}
+	return "proxpanel-" + short
 }
 
 type Client struct {
@@ -80,8 +127,11 @@ func (c *Client) GetOverview(ctx context.Context, agentToken string) (*OverviewR
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, domain.NewError(401, "PROXLANE_AUTH_INVALID", "Proxlane Automation Token が無効または失効しています。", nil)
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, domain.NewError(401, "PROXLANE_AUTH_INVALID", "Proxlane Automation Token が無効または失効しています (401 UNAUTHORIZED)。", nil)
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, domain.NewError(403, "PROXLANE_ACCOUNT_SUSPENDED", "Proxlane アカウントが停止中 (403 ACCOUNT_SUSPENDED) です。", nil)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, domain.NewError(502, "PROXLANE_API_ERROR", fmt.Sprintf("Proxlane API がステータス %d を返しました。", resp.StatusCode), nil)
@@ -113,6 +163,9 @@ func (c *Client) ReserveEndpoint(ctx context.Context, agentToken, protocol, subd
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return nil, domain.NewError(405, "PROXLANE_ENDPOINT_API_READONLY", "Automation Token は読み取り専用です。Proxlane ダッシュボード (https://proxlane.com/app/endpoints) で固定枠を予約後、「同期」を実行してください。", nil)
+	}
 	if resp.StatusCode == http.StatusConflict {
 		return nil, domain.ErrConflict("PROXLANE_ENDPOINT_LIMIT_REACHED", "契約プランの予約固定エンドポイント上限に達しています。", nil)
 	}
@@ -138,7 +191,7 @@ func (c *Client) ReleaseEndpoint(ctx context.Context, agentToken, remoteID strin
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound {
+	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
 		return fmt.Errorf("proxlane: delete endpoint HTTP %d", resp.StatusCode)
 	}
 	return nil

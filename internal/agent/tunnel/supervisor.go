@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yuzu-krs/proxpanel/internal/domain"
@@ -21,7 +23,7 @@ import (
 
 type StatusCallback func(serverID, portKey, status, publicAddr, errCode, errMsg string)
 
-// Supervisor manages isolated per-server `proxlane start --config <proxlane.yml>` processes.
+// Supervisor manages isolated per-server `proxlane start --config <proxlane.yml>` child processes.
 type Supervisor struct {
 	tunnelsDir string
 	cliBin     string
@@ -50,7 +52,27 @@ func NewSupervisor(tunnelsDir, cliBin string, cliBaseArg []string, onStatus Stat
 
 var fallbackURLRegex = regexp.MustCompile(`([a-zA-Z0-9.-]+\.proxlane\.com):([0-9]{2,5})`)
 
-// Sync writes /var/lib/proxpanel/tunnels/<serverID>/proxlane.yml targeting containerIP and starts/restarts or stops the process.
+// IsFatalTunnelError returns true for policy, quota, endpoint-reservation, and authentication errors
+// defined in Proxlane's agent-integration.md where the CLI exits with status 1 and must not be tight-loop retried.
+func IsFatalTunnelError(code string) bool {
+	c := strings.ToUpper(strings.TrimSpace(code))
+	if strings.HasPrefix(c, "PLAN_") || strings.HasPrefix(c, "ENDPOINT_") || strings.HasPrefix(c, "AUTH_") {
+		return true
+	}
+	switch c {
+	case "TCP_SUBDOMAIN_PORT_MISMATCH",
+		"CREDENTIAL_REVOKED",
+		"ACCOUNT_SUSPENDED",
+		"QUOTA_EXCEEDED",
+		"BANDWIDTH_LIMIT_REACHED",
+		"UDP_NOT_ALLOWED":
+		return true
+	default:
+		return false
+	}
+}
+
+// Sync writes <tunnelsDir>/<serverID>/proxlane.yml targeting containerIP and starts/restarts or stops the process.
 func (s *Supervisor) Sync(serverID, containerIP, agentToken string, specs []nodegateway.TunnelPortSpec) error {
 	s.Stop(serverID)
 
@@ -79,12 +101,21 @@ func (s *Supervisor) Sync(serverID, containerIP, agentToken string, specs []node
 		Tunnels: make(map[string]proxlane.TunnelEntry, len(enabledSpecs)),
 	}
 	for _, sp := range enabledSpecs {
+		proto := strings.ToLower(strings.TrimSpace(sp.Protocol))
+		sub := strings.TrimSpace(sp.Subdomain)
+		remPort := sp.RemotePort
+		if proto == "udp" {
+			sub = ""
+		}
+		if proto == "http" {
+			remPort = 0
+		}
 		cfg.Tunnels[sp.PortKey] = proxlane.TunnelEntry{
-			Protocol:   sp.Protocol,
-			Local:      fmt.Sprintf("%s:%d", containerIP, sp.ContainerPort),
-			Subdomain:  sp.Subdomain,
-			RemotePort: sp.RemotePort,
-			ExpiresIn:  sp.ExpiresIn,
+			Protocol:   proto,
+			Local:      net.JoinHostPort(containerIP, strconv.Itoa(sp.ContainerPort)),
+			Subdomain:  sub,
+			RemotePort: remPort,
+			ExpiresIn:  strings.TrimSpace(sp.ExpiresIn),
 		}
 		if s.onStatus != nil {
 			s.onStatus(serverID, sp.PortKey, domain.TunnelStatusStarting, "", "", "")
@@ -127,7 +158,7 @@ func (s *Supervisor) Stop(serverID string) {
 		w.cancel()
 		select {
 		case <-w.done:
-		case <-time.After(3 * time.Second):
+		case <-time.After(4 * time.Second):
 		}
 	}
 }
@@ -152,8 +183,8 @@ func (s *Supervisor) superviseLoop(ctx context.Context, done chan struct{}, serv
 		if ctx.Err() != nil {
 			return
 		}
-		fatalErr := s.runOnce(ctx, serverID, cfgPath, token, specs)
-		if ctx.Err() != nil || fatalErr {
+		stopRetry := s.runOnce(ctx, serverID, cfgPath, token, specs)
+		if ctx.Err() != nil || stopRetry {
 			return
 		}
 		for _, sp := range specs {
@@ -173,11 +204,34 @@ func (s *Supervisor) superviseLoop(ctx context.Context, done chan struct{}, serv
 	}
 }
 
-func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token string, specs []nodegateway.TunnelPortSpec) (fatal bool) {
+func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token string, specs []nodegateway.TunnelPortSpec) (stopRetry bool) {
+	clientCfgPath := filepath.Join(filepath.Dir(cfgPath), "client.yaml")
+	clientName := proxlane.ClientNameForTarget(serverID)
+
 	args := append([]string{}, s.cliBaseArg...)
-	args = append(args, "start", "--config", cfgPath, "--log-format", "json")
+	args = append(args,
+		"start",
+		"--config", cfgPath,
+		"--client-config", clientCfgPath,
+		"--client-name", clientName,
+		"--log-format", "json",
+		"--no-local-check",
+		"--no-auto-update",
+	)
 
 	cmd := exec.CommandContext(ctx, s.cliBin, args...)
+	// Send SIGTERM first so Proxlane CLI closes the Relay control stream and frees active tunnel slots immediately.
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 3 * time.Second
+
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "PROXLANE_AGENT_TOKEN=") && !strings.HasPrefix(kv, "PROXLANE_NO_AUTO_UPDATE=") {
@@ -191,7 +245,10 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 	if err != nil {
 		return false
 	}
-	cmd.Stderr = cmd.Stdout
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return false
+	}
 
 	if err := cmd.Start(); err != nil {
 		for _, sp := range specs {
@@ -202,7 +259,25 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		return true
 	}
 
-	stopRetry := false
+	var stderrMu sync.Mutex
+	var lastStderr string
+	var stderrWG sync.WaitGroup
+	stderrWG.Add(1)
+	go func() {
+		defer stderrWG.Done()
+		sc := bufio.NewScanner(stderr)
+		for sc.Scan() {
+			txt := strings.TrimSpace(sc.Text())
+			if txt != "" {
+				stderrMu.Lock()
+				lastStderr = txt
+				stderrMu.Unlock()
+			}
+		}
+	}()
+
+	sawEvent := false
+	expiredTunnels := make(map[string]struct{})
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -211,15 +286,20 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		}
 		var ev proxlane.JSONLEvent
 		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &ev) == nil && ev.Event != "" {
+			sawEvent = true
 			switch ev.Event {
 			case "tunnel_ready":
-				addr := fmt.Sprintf("%s:%d", ev.PublicHost, ev.PublicPort)
+				var addr string
 				if ev.Protocol == "http" {
 					if ev.PublicURL != "" {
 						addr = ev.PublicURL
 					} else {
 						addr = "https://" + ev.PublicHost
 					}
+				} else if ev.PublicHost != "" && ev.PublicPort > 0 {
+					addr = fmt.Sprintf("%s:%d", ev.PublicHost, ev.PublicPort)
+				} else if ev.PublicURL != "" {
+					addr = strings.TrimPrefix(strings.TrimPrefix(ev.PublicURL, "tcp://"), "udp://")
 				}
 				portKey := ev.Tunnel
 				if portKey == "" && len(specs) > 0 {
@@ -228,10 +308,31 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 				if s.onStatus != nil {
 					s.onStatus(serverID, portKey, domain.TunnelStatusConnected, addr, "", "")
 				}
+
 			case "tunnel_reconnecting":
 				if s.onStatus != nil && ev.Tunnel != "" {
-					s.onStatus(serverID, ev.Tunnel, domain.TunnelStatusReconnecting, "", "", ev.Reason)
+					msg := ev.Reason
+					if ev.Error != "" {
+						msg = msg + ": " + ev.Error
+					}
+					s.onStatus(serverID, ev.Tunnel, domain.TunnelStatusReconnecting, "", "", msg)
 				}
+
+			case "tunnel_stopped":
+				portKey := ev.Tunnel
+				if portKey == "" && len(specs) > 0 {
+					portKey = specs[0].PortKey
+				}
+				if s.onStatus != nil && portKey != "" {
+					s.onStatus(serverID, portKey, domain.TunnelStatusStopped, "", ev.Reason, "")
+				}
+				if ev.Reason == "publication_expired" {
+					expiredTunnels[portKey] = struct{}{}
+					if len(expiredTunnels) >= len(specs) {
+						stopRetry = true
+					}
+				}
+
 			case "tunnel_error":
 				targets := specs
 				if ev.Tunnel != "" {
@@ -242,7 +343,7 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 						s.onStatus(serverID, t.PortKey, domain.TunnelStatusError, "", ev.Code, ev.Message)
 					}
 				}
-				if ev.Code == "AUTH_INVALID" || ev.Code == "QUOTA_EXCEEDED" || ev.Code == "BANDWIDTH_LIMIT_REACHED" || ev.Code == "UDP_NOT_ALLOWED" {
+				if IsFatalTunnelError(ev.Code) {
 					stopRetry = true
 				}
 			}
@@ -251,6 +352,7 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 
 		// Fallback parser for plain-text CLI output
 		if m := fallbackURLRegex.FindStringSubmatch(line); len(m) == 3 && len(specs) > 0 {
+			sawEvent = true
 			portNum, _ := strconv.Atoi(m[2])
 			addr := fmt.Sprintf("%s:%d", m[1], portNum)
 			if s.onStatus != nil {
@@ -259,6 +361,23 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		}
 	}
 
-	_ = cmd.Wait()
+	stderrWG.Wait()
+	waitErr := cmd.Wait()
+
+	if waitErr != nil && ctx.Err() == nil && !sawEvent {
+		stderrMu.Lock()
+		errDetail := lastStderr
+		stderrMu.Unlock()
+		if errDetail == "" {
+			errDetail = waitErr.Error()
+		}
+		for _, sp := range specs {
+			if s.onStatus != nil {
+				s.onStatus(serverID, sp.PortKey, domain.TunnelStatusError, "", "CLI_CONFIG_OR_INIT_ERROR", errDetail)
+			}
+		}
+		return true
+	}
+
 	return stopRetry
 }

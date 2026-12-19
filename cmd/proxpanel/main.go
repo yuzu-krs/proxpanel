@@ -42,7 +42,7 @@ func envOr(key, fallback string) string {
 func main() {
 	rootCmd := &cobra.Command{
 		Use:   "proxpanel",
-		Short: "ProxPanel - Self-hosted Game Server Management Panel natively integrated with Proxlane",
+		Short: "Proxpanel - Self-hosted Game Server Management Panel natively integrated with Proxlane",
 	}
 
 	rootCmd.AddCommand(
@@ -54,7 +54,7 @@ func main() {
 		newMockProxlaneCmd(),
 		&cobra.Command{
 			Use:   "version",
-			Short: "Print ProxPanel version",
+			Short: "Print Proxpanel version",
 			Run: func(_ *cobra.Command, _ []string) {
 				fmt.Printf("proxpanel v%s\n", Version)
 			},
@@ -194,7 +194,7 @@ func runServerProcess(
 			gw.SetLocalNodeID(localNode.ID)
 		}
 		svcContainer.ReconcileAutoStartServers(ctx)
-		logger.Info("ProxPanel all-in-one initialized",
+		logger.Info("Proxpanel all-in-one initialized",
 			"listen", listenAddr,
 			"runtime", rt.Name(),
 			"proxlane_cli", cliVersion,
@@ -205,7 +205,7 @@ func runServerProcess(
 		if _, bootErr := svcContainer.Bootstrap(ctx); bootErr != nil {
 			return bootErr
 		}
-		logger.Info("ProxPanel panel initialized", "listen", listenAddr, "db", dbPath)
+		logger.Info("Proxpanel panel initialized", "listen", listenAddr, "db", dbPath)
 	}
 
 	httpSrv := &http.Server{
@@ -223,7 +223,7 @@ func runServerProcess(
 
 	select {
 	case <-ctx.Done():
-		logger.Info("Shutting down ProxPanel gracefully...")
+		logger.Info("Shutting down Proxpanel gracefully...")
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return httpSrv.Shutdown(shutCtx)
@@ -241,7 +241,7 @@ func newAgentCmd() *cobra.Command {
 	var panelURL, token, dataDir, advertiseAddr string
 	enrollCmd := &cobra.Command{
 		Use:   "enroll",
-		Short: "Enroll this machine with a remote ProxPanel Control Plane using a one-time token",
+		Short: "Enroll this machine with a remote Proxpanel Control Plane using a one-time token",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			body, _ := json.Marshal(map[string]string{
 				"enrollment_token": token,

@@ -1,12 +1,12 @@
 <p align="left">
-  <img src="docs/assets/logo.png" width="72" height="72" alt="ProxPanel Logo" />
+  <img src="docs/assets/logo.png" width="72" height="72" alt="Proxpanel Logo" />
 </p>
 
-# ProxPanel
+# Proxpanel
 
 **Proxlane ネイティブ連携・セルフホスト型オープンソース ゲームサーバー管理パネル**
 
-ProxPanel は、自宅サーバーや VPS 上で動作し、[Proxlane](https://proxlane.com) のトンネル基盤とネイティブに連携して**ルーターのポート開放不要でゲームサーバーを外部公開できる** OSS のゲームサーバー管理パネルです。
+Proxpanel は、自宅サーバーや VPS 上で動作し、[Proxlane](https://proxlane.com) のトンネル基盤とネイティブに連携して**ルーターのポート開放不要でゲームサーバーを外部公開できる** OSS のゲームサーバー管理パネルです。
 
 管理パネル自体は安全なプライベートネットワーク内に閉じたまま、運営者 1 アカウント分の Proxlane トンネル枠を複数のゲームサーバーやユーザーへ柔軟に割り当てることができます。個人・コミュニティの自宅鯖から、外部の契約サイトと API 連携する小規模ホスティング事業者まで対応できる設計を目指しています。
 
@@ -89,7 +89,7 @@ flowchart TB
 
 ## バイナリ・サブコマンド構成
 
-ProxPanel は単一の `proxpanel` バイナリで運用形態に応じたサブコマンドを提供します。
+Proxpanel は単一の `proxpanel` バイナリで運用形態に応じたサブコマンドを提供します。
 
 | コマンド | 用途 | 説明 |
 | :--- | :--- | :--- |

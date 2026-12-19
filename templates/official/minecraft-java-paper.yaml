@@ -6,7 +6,7 @@ metadata:
   name: "Minecraft Java - Paper"
   game_category: minecraft-java
   version: "1.0.0"
-  author: "ProxPanel Official"
+  author: "Proxpanel Official"
   description: "高速・軽量でプラグインに対応する定番の Minecraft Java サーバー (PaperMC)"
   tags: ["minecraft", "java", "paper", "plugin"]
 
@@ -123,7 +123,7 @@ config_files:
     set:
       server-port: "25565"
       max-players: "{{MAX_PLAYERS}}"
-      motd: "A Minecraft Server powered by ProxPanel"
+      motd: "A Minecraft Server powered by Proxpanel"
 
 install:
   image: "debian:bookworm-slim"

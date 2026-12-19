@@ -133,7 +133,7 @@ export function App() {
     return (
       <Box p="xl">
         <Text size="xs" ff="monospace" c="dimmed">
-          Initializing ProxPanel...
+          Initializing Proxpanel...
         </Text>
       </Box>
     );
@@ -189,13 +189,13 @@ export function App() {
             >
               <img
                 src="/logo.png"
-                alt="ProxPanel"
+                alt="Proxpanel"
                 width={22}
                 height={22}
                 style={{ display: 'block' }}
               />
-              <Text fw={700} size="sm" lts="0.03em">
-                PROXPANEL
+              <Text fw={700} size="sm" lts="0.02em">
+                Proxpanel
               </Text>
             </Group>
           </Group>

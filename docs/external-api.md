@@ -2,7 +2,7 @@
 
 ## 1. 目的とユースケース
 
-ProxPanel の運営者（鯖主・小規模ホスティング事業者）が、**外部の契約サイト・EC カート・会員ポータル・Discord Bot 等からゲームサーバーの発行・契約管理を完全自動化** するための専用 API（`/api/external/v1`）を定義する。
+Proxpanel の運営者（鯖主・小規模ホスティング事業者）が、**外部の契約サイト・EC カート・会員ポータル・Discord Bot 等からゲームサーバーの発行・契約管理を完全自動化** するための専用 API（`/api/external/v1`）を定義する。
 
 ### 想定する連携シナリオ
 1. **新規契約時**: 契約サイトで Stripe 決済が完了 → 外部 API で顧客ユーザーを作成（または既存取得）し、Minecraft サーバーを自動作成＆Proxlane トンネル枠を自動割り当て → 発行された公開アドレスを顧客マイページへ表示。
@@ -55,7 +55,7 @@ sequenceDiagram
     autonumber
     actor Customer as 契約者 (プレイヤー)
     participant Store as 外部契約サイト (鯖主運営)
-    participant Panel as ProxPanel (/api/external/v1)
+    participant Panel as Proxpanel (/api/external/v1)
     participant Agent as Node Agent + Proxlane CLI
 
     Customer->>Store: プラン申込・決済完了 (sub_9981)
@@ -168,7 +168,7 @@ sequenceDiagram
 
 ---
 
-## 5. Outbound Webhook 仕様（ProxPanel → 外部契約サイト）
+## 5. Outbound Webhook 仕様（Proxpanel → 外部契約サイト）
 
 非同期処理（インストール完了、公開アドレス確定、異常停止など）を外部サイトへリアルタイム通知する。
 
@@ -184,10 +184,10 @@ sequenceDiagram
 なりすましやリプレイ攻撃を防ぐため、以下のヘッダを付与する。
 
 ```text
-X-ProxPanel-Event: server.tunnel_ready
-X-ProxPanel-Delivery: whd_0195b2f8...
-X-ProxPanel-Timestamp: 1797760000
-X-ProxPanel-Signature: sha256=<HMAC-SHA256(secret, "{timestamp}.{raw_body}")>
+X-Proxpanel-Event: server.tunnel_ready
+X-Proxpanel-Delivery: whd_0195b2f8...
+X-Proxpanel-Timestamp: 1797760000
+X-Proxpanel-Signature: sha256=<HMAC-SHA256(secret, "{timestamp}.{raw_body}")>
 ```
 
 - 配信失敗時（タイムアウトまたは非 2xx 応答）は、指数バックオフ（10秒 → 1分 → 5分 → 30分 → 2時間、最大 5 回）で自動再送し、管理画面から手動再送も可能とする。

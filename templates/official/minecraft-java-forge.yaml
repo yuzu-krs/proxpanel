@@ -6,7 +6,7 @@ metadata:
   name: "Minecraft Java - Forge"
   game_category: minecraft-java
   version: "1.0.0"
-  author: "ProxPanel Official"
+  author: "Proxpanel Official"
   description: "大型 Mod パックに対応する定番ローダー Minecraft Forge サーバー"
   tags: ["minecraft", "java", "forge", "modded"]
 

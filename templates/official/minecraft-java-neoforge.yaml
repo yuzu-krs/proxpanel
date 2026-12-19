@@ -6,7 +6,7 @@ metadata:
   name: "Minecraft Java - NeoForge"
   game_category: minecraft-java
   version: "1.0.0"
-  author: "ProxPanel Official"
+  author: "Proxpanel Official"
   description: "1.20.2+ 以降の次世代 Mod ローダー NeoForge サーバー"
   tags: ["minecraft", "java", "neoforge", "modded"]
 

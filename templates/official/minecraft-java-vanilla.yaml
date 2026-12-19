@@ -6,7 +6,7 @@ metadata:
   name: "Minecraft Java - Vanilla"
   game_category: minecraft-java
   version: "1.0.0"
-  author: "ProxPanel Official"
+  author: "Proxpanel Official"
   description: "Mojang 公式の標準 Minecraft Java Edition サーバー"
   tags: ["minecraft", "java", "vanilla", "official"]
 

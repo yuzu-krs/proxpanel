@@ -6,7 +6,7 @@ metadata:
   name: "Minecraft Java - Fabric"
   game_category: minecraft-java
   version: "1.0.0"
-  author: "ProxPanel Official"
+  author: "Proxpanel Official"
   description: "軽量 Mod ローダー Fabric を導入した Minecraft Java サーバー"
   tags: ["minecraft", "java", "fabric", "modded"]
 

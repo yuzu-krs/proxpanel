@@ -62,13 +62,13 @@ export function SetupWizardView({
         <Group gap="xs" mb="xs">
           <img
             src="/logo.png"
-            alt="ProxPanel"
+            alt="Proxpanel"
             width={24}
             height={24}
             style={{ display: 'block' }}
           />
-          <Text fw={700} size="sm" tt="uppercase" lts="0.04em">
-            ProxPanel // Initial Provisioning
+          <Text fw={700} size="sm" lts="0.02em">
+            Proxpanel // Initial Provisioning
           </Text>
         </Group>
         <Text size="xs" c="dimmed" mb="md">
@@ -181,13 +181,13 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
         <Group gap="xs" mb={4}>
           <img
             src="/logo.png"
-            alt="ProxPanel"
+            alt="Proxpanel"
             width={24}
             height={24}
             style={{ display: 'block' }}
           />
-          <Text fw={700} size="sm" tt="uppercase" lts="0.04em">
-            ProxPanel
+          <Text fw={700} size="sm" lts="0.02em">
+            Proxpanel
           </Text>
         </Group>
         <Text size="xs" c="dimmed" mb="md">

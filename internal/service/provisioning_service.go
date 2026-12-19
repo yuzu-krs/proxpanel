@@ -270,9 +270,9 @@ func (c *Container) deliverWebhookAsync(ep domain.WebhookEndpoint, deliv domain.
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-ProxPanel-Event", deliv.EventType)
-	req.Header.Set("X-ProxPanel-Delivery", deliv.ID)
-	req.Header.Set("X-ProxPanel-Signature", sig)
+	req.Header.Set("X-Proxpanel-Event", deliv.EventType)
+	req.Header.Set("X-Proxpanel-Delivery", deliv.ID)
+	req.Header.Set("X-Proxpanel-Signature", sig)
 
 	resp, doErr := client.Do(req)
 	deliv.AttemptCount++

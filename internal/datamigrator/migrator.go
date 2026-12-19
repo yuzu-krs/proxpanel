@@ -11,7 +11,7 @@ import (
 	"github.com/yuzu-krs/proxpanel/internal/repository"
 )
 
-// Snapshot represents a portable, engine-agnostic logical dump of all ProxPanel tables in topological FK order.
+// Snapshot represents a portable, engine-agnostic logical dump of all Proxpanel tables in topological FK order.
 // It powers both portable JSON snapshot export/import and the future SQLite -> PostgreSQL `migrate-engine` command.
 type Snapshot struct {
 	SchemaVersion     string                    `json:"schema_version"`

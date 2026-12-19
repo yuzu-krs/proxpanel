@@ -51,7 +51,7 @@ func LoadOrInitCA(dataDir string) (*InternalCA, error) {
 	now := time.Now().UTC()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "ProxPanel Internal Root CA", Organization: []string{"ProxPanel"}},
+		Subject:               pkix.Name{CommonName: "Proxpanel Internal Root CA", Organization: []string{"Proxpanel"}},
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              now.AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -112,7 +112,7 @@ func (ca *InternalCA) IssueNodeCert(nodeID string) (certPEM, keyPEM []byte, fing
 	now := time.Now().UTC()
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "node:" + nodeID, Organization: []string{"ProxPanel Node"}},
+		Subject:      pkix.Name{CommonName: "node:" + nodeID, Organization: []string{"Proxpanel Node"}},
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.AddDate(2, 0, 0),
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

@@ -1,0 +1,141 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzu-krs/proxpanel/internal/domain"
+)
+
+type ctxKey string
+
+const (
+	ctxKeyUser       ctxKey = "auth_user"
+	ctxKeySession    ctxKey = "auth_session"
+	ctxKeyExternalAK ctxKey = "auth_ext_key"
+	sessionCookie    string = "proxpanel_session"
+)
+
+func currentUser(r *http.Request) *domain.User {
+	u, _ := r.Context().Value(ctxKeyUser).(*domain.User)
+	return u
+}
+
+func currentExternalKey(r *http.Request) *domain.ExternalAPIKey {
+	k, _ := r.Context().Value(ctxKeyExternalAK).(*domain.ExternalAPIKey)
+	return k
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if payload != nil {
+		_ = json.NewEncoder(w).Encode(payload)
+	}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	if err == nil {
+		return
+	}
+	var appErr *domain.AppError
+	if errors.As(err, &appErr) {
+		status := appErr.HTTPStatus
+		if status <= 0 {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]any{
+			"error": map[string]any{
+				"code":       appErr.Code,
+				"message":    appErr.Message,
+				"details":    appErr.Details,
+				"request_id": "req_" + domain.ShortID(domain.NewID()),
+			},
+		})
+		return
+	}
+	if errors.Is(err, domain.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]any{
+				"code":    "NOT_FOUND",
+				"message": "対象のリソースが見つかりません。",
+			},
+		})
+		return
+	}
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error": map[string]any{
+			"code":    "INTERNAL_ERROR",
+			"message": "サーバー内部エラーが発生しました。",
+		},
+	})
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(r.Body, 2<<20))
+	if err := dec.Decode(dst); err != nil {
+		return domain.ErrValidation("リクエストJSONの形式が不正です。", nil)
+	}
+	return nil
+}
+
+// rateLimiter implements a lightweight in-memory fixed-window rate limiter per IP or API key.
+type rateLimiter struct {
+	mu      sync.Mutex
+	limit   int
+	window  time.Duration
+	buckets map[string]*rlBucket
+}
+
+type rlBucket struct {
+	count   int
+	resetAt time.Time
+}
+
+func newRateLimiter(limit int, window time.Duration) *rateLimiter {
+	return &rateLimiter{
+		limit:   limit,
+		window:  window,
+		buckets: make(map[string]*rlBucket),
+	}
+}
+
+func (rl *rateLimiter) Allow(key string) (allowed bool, remaining int) {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	b, ok := rl.buckets[key]
+	if !ok || now.After(b.resetAt) {
+		rl.buckets[key] = &rlBucket{count: 1, resetAt: now.Add(rl.window)}
+		return true, rl.limit - 1
+	}
+	if b.count >= rl.limit {
+		return false, 0
+	}
+	b.count++
+	return true, rl.limit - b.count
+}
+
+func withUserCtx(ctx context.Context, u *domain.User, sess *domain.Session) context.Context {
+	ctx = context.WithValue(ctx, ctxKeyUser, u)
+	if sess != nil {
+		ctx = context.WithValue(ctx, ctxKeySession, sess)
+	}
+	return ctx
+}

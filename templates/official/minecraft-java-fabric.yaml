@@ -1,0 +1,138 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-java-fabric
+  name: "Minecraft Java - Fabric"
+  game_category: minecraft-java
+  version: "1.0.0"
+  author: "ProxPanel Official"
+  description: "軽量 Mod ローダー Fabric を導入した Minecraft Java サーバー"
+  tags: ["minecraft", "java", "fabric", "modded"]
+
+runtime:
+  default_image: "eclipse-temurin:21-jre-jammy"
+  image_rules:
+    - match_variable: "MC_VERSION"
+      pattern: "^(latest|1\\.20\\.[5-9]|1\\.2[1-9](\\.\\d+)?)$"
+      image: "eclipse-temurin:21-jre-jammy"
+    - match_variable: "MC_VERSION"
+      pattern: "^(1\\.17|1\\.18|1\\.19|1\\.20(\\.[0-4])?)(\\.\\d+)?$"
+      image: "eclipse-temurin:17-jre-jammy"
+  workdir: "/data"
+  command:
+    - "java"
+    - "-Xms128M"
+    - "-Xmx{{SERVER_MEMORY_MB}}M"
+    - "{{JVM_FLAGS}}"
+    - "-jar"
+    - "{{SERVER_JARFILE}}"
+    - "nogui"
+  stop:
+    type: "stdin"
+    command: "stop"
+    timeout_seconds: 30
+  startup_detection:
+    done_regex: "\\)! For help, type \"help\""
+
+ports:
+  - key: "game"
+    name: "Minecraft Game Port"
+    protocol: "tcp"
+    container_port: 25565
+    primary: true
+    default_tunnel_enabled: true
+  - key: "voicechat"
+    name: "Simple Voice Chat (UDP)"
+    protocol: "udp"
+    container_port: 24454
+    primary: false
+    default_tunnel_enabled: false
+
+variables:
+  - key: "MC_VERSION"
+    name: "Minecraft バージョン"
+    description: "Fabric 対応の Minecraft バージョン"
+    type: "string"
+    default: "1.21.4"
+    required: true
+    validation_regex: "^(latest|[0-9]+\\.[0-9]+(\\.[0-9]+)?)$"
+    user_viewable: true
+    user_editable: true
+  - key: "FABRIC_LOADER"
+    name: "Fabric Loader バージョン"
+    description: "stable で最新の安定ローダーを使用します"
+    type: "string"
+    default: "stable"
+    required: true
+    validation_regex: "^(stable|[0-9]+\\.[0-9]+\\.[0-9]+)$"
+    user_viewable: true
+    user_editable: true
+  - key: "SERVER_JARFILE"
+    name: "起動 JAR ファイル名"
+    description: "Fabric Server Launcher JAR"
+    type: "string"
+    default: "fabric-server-launch.jar"
+    required: true
+    validation_regex: "^[a-zA-Z0-9._-]+\\.jar$"
+    user_viewable: true
+    user_editable: false
+  - key: "EULA"
+    name: "Minecraft EULA 同意"
+    description: "Mojang の EULA に同意する場合は true"
+    type: "boolean"
+    default: "true"
+    required: true
+    user_viewable: true
+    user_editable: true
+  - key: "MAX_PLAYERS"
+    name: "最大プレイヤー数"
+    description: "同時接続可能なプレイヤー上限"
+    type: "integer"
+    default: "20"
+    required: true
+    min: 1
+    max: 500
+    user_viewable: true
+    user_editable: true
+  - key: "JVM_FLAGS"
+    name: "追加 JVM フラグ"
+    description: "Mod 環境向け GC フラグ"
+    type: "string"
+    default: "-XX:+UseG1GC -XX:MaxGCPauseMillis=150"
+    required: false
+    validation_regex: "^[a-zA-Z0-9=+:,./_ -]*$"
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: "eula.txt"
+    format: "properties"
+    create_if_missing: true
+    set:
+      eula: "{{EULA}}"
+  - path: "server.properties"
+    format: "properties"
+    create_if_missing: true
+    set:
+      server-port: "25565"
+      max-players: "{{MAX_PLAYERS}}"
+
+install:
+  image: "debian:bookworm-slim"
+  packages: ["curl", "jq", "ca-certificates"]
+  timeout_seconds: 600
+  script: |
+    #!/bin/sh
+    set -eu
+    cd /mnt/server
+    VER="${MC_VERSION}"
+    if [ "${VER}" = "latest" ]; then
+      VER=$(curl -fsSL https://meta.fabricmc.net/v2/versions/game | jq -r '[.[] | select(.stable == true)][0].version')
+    fi
+    LOADER="${FABRIC_LOADER}"
+    if [ "${LOADER}" = "stable" ]; then
+      LOADER=$(curl -fsSL https://meta.fabricmc.net/v2/versions/loader | jq -r '[.[] | select(.stable == true)][0].version')
+    fi
+    INST=$(curl -fsSL https://meta.fabricmc.net/v2/versions/installer | jq -r '[.[] | select(.stable == true)][0].version')
+    curl -fsSL "https://meta.fabricmc.net/v2/versions/loader/${VER}/${LOADER}/${INST}/server/jar" -o "${SERVER_JARFILE}"

@@ -1,0 +1,124 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-java-vanilla
+  name: "Minecraft Java - Vanilla"
+  game_category: minecraft-java
+  version: "1.0.0"
+  author: "ProxPanel Official"
+  description: "Mojang 公式の標準 Minecraft Java Edition サーバー"
+  tags: ["minecraft", "java", "vanilla", "official"]
+
+runtime:
+  default_image: "eclipse-temurin:21-jre-jammy"
+  image_rules:
+    - match_variable: "MC_VERSION"
+      pattern: "^(latest|1\\.20\\.[5-9]|1\\.2[1-9](\\.\\d+)?)$"
+      image: "eclipse-temurin:21-jre-jammy"
+    - match_variable: "MC_VERSION"
+      pattern: "^(1\\.17|1\\.18|1\\.19|1\\.20(\\.[0-4])?)(\\.\\d+)?$"
+      image: "eclipse-temurin:17-jre-jammy"
+    - match_variable: "MC_VERSION"
+      pattern: "^1\\.(8|12|16)(\\.\\d+)?$"
+      image: "eclipse-temurin:8-jre-jammy"
+  workdir: "/data"
+  command:
+    - "java"
+    - "-Xms128M"
+    - "-Xmx{{SERVER_MEMORY_MB}}M"
+    - "{{JVM_FLAGS}}"
+    - "-jar"
+    - "{{SERVER_JARFILE}}"
+    - "--nogui"
+  stop:
+    type: "stdin"
+    command: "stop"
+    timeout_seconds: 30
+  startup_detection:
+    done_regex: "\\)! For help, type \"help\""
+
+ports:
+  - key: "game"
+    name: "Minecraft Game Port"
+    protocol: "tcp"
+    container_port: 25565
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: "MC_VERSION"
+    name: "Minecraft バージョン"
+    description: "latest または 1.21.4 などの公式リリース番号"
+    type: "string"
+    default: "1.21.4"
+    required: true
+    validation_regex: "^(latest|[0-9]+\\.[0-9]+(\\.[0-9]+)?)$"
+    user_viewable: true
+    user_editable: true
+  - key: "SERVER_JARFILE"
+    name: "サーバー JAR ファイル名"
+    description: "起動対象の JAR ファイル名"
+    type: "string"
+    default: "server.jar"
+    required: true
+    validation_regex: "^[a-zA-Z0-9._-]+\\.jar$"
+    user_viewable: true
+    user_editable: false
+  - key: "EULA"
+    name: "Minecraft EULA 同意"
+    description: "Mojang の EULA に同意する場合は true"
+    type: "boolean"
+    default: "true"
+    required: true
+    user_viewable: true
+    user_editable: true
+  - key: "MAX_PLAYERS"
+    name: "最大プレイヤー数"
+    description: "同時接続可能なプレイヤー上限"
+    type: "integer"
+    default: "20"
+    required: true
+    min: 1
+    max: 500
+    user_viewable: true
+    user_editable: true
+  - key: "JVM_FLAGS"
+    name: "追加 JVM フラグ"
+    description: "任意の JVM 起動フラグ"
+    type: "string"
+    default: "-XX:+UseG1GC"
+    required: false
+    validation_regex: "^[a-zA-Z0-9=+:,./_ -]*$"
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: "eula.txt"
+    format: "properties"
+    create_if_missing: true
+    set:
+      eula: "{{EULA}}"
+  - path: "server.properties"
+    format: "properties"
+    create_if_missing: true
+    set:
+      server-port: "25565"
+      max-players: "{{MAX_PLAYERS}}"
+
+install:
+  image: "debian:bookworm-slim"
+  packages: ["curl", "jq", "ca-certificates"]
+  timeout_seconds: 600
+  script: |
+    #!/bin/sh
+    set -eu
+    cd /mnt/server
+    MANIFEST=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)
+    VER="${MC_VERSION}"
+    if [ "${VER}" = "latest" ]; then
+      VER=$(echo "${MANIFEST}" | jq -r '.latest.release')
+    fi
+    VER_URL=$(echo "${MANIFEST}" | jq -r --arg v "${VER}" '.versions[] | select(.id == $v) | .url')
+    JAR_URL=$(curl -fsSL "${VER_URL}" | jq -r '.downloads.server.url')
+    curl -fsSL "${JAR_URL}" -o "${SERVER_JARFILE}"

@@ -1,0 +1,18 @@
+services:
+  proxpanel:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: ghcr.io/yuzu-krs/proxpanel:latest
+    container_name: proxpanel
+    restart: unless-stopped
+    command: ["all-in-one"]
+    ports:
+      - "8080:8080"
+    environment:
+      - TZ=Asia/Tokyo
+      - PROXPANEL_DATA_DIR=/var/lib/proxpanel
+      - PROXPANEL_APP_KEY=${PROXPANEL_APP_KEY:-}
+    volumes:
+      - /var/lib/proxpanel:/var/lib/proxpanel
+      - /var/run/docker.sock:/var/run/docker.sock

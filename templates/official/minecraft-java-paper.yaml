@@ -1,0 +1,145 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-java-paper
+  name: "Minecraft Java - Paper"
+  game_category: minecraft-java
+  version: "1.0.0"
+  author: "ProxPanel Official"
+  description: "高速・軽量でプラグインに対応する定番の Minecraft Java サーバー (PaperMC)"
+  tags: ["minecraft", "java", "paper", "plugin"]
+
+runtime:
+  default_image: "eclipse-temurin:21-jre-jammy"
+  image_rules:
+    - match_variable: "MC_VERSION"
+      pattern: "^(latest|1\\.20\\.[5-9]|1\\.2[1-9](\\.\\d+)?)$"
+      image: "eclipse-temurin:21-jre-jammy"
+    - match_variable: "MC_VERSION"
+      pattern: "^(1\\.17|1\\.18|1\\.19|1\\.20(\\.[0-4])?)(\\.\\d+)?$"
+      image: "eclipse-temurin:17-jre-jammy"
+    - match_variable: "MC_VERSION"
+      pattern: "^1\\.(8|12|16)(\\.\\d+)?$"
+      image: "eclipse-temurin:8-jre-jammy"
+  workdir: "/data"
+  command:
+    - "java"
+    - "-Xms128M"
+    - "-Xmx{{SERVER_MEMORY_MB}}M"
+    - "{{JVM_FLAGS}}"
+    - "-jar"
+    - "{{SERVER_JARFILE}}"
+    - "--nogui"
+  stop:
+    type: "stdin"
+    command: "stop"
+    timeout_seconds: 30
+  startup_detection:
+    done_regex: "\\)! For help, type \"help\""
+  backup_hooks:
+    pre_command: "save-off\nsave-all flush"
+    post_command: "save-on"
+
+ports:
+  - key: "game"
+    name: "Minecraft Game Port"
+    protocol: "tcp"
+    container_port: 25565
+    primary: true
+    default_tunnel_enabled: true
+  - key: "voicechat"
+    name: "Simple Voice Chat (UDP)"
+    protocol: "udp"
+    container_port: 24454
+    primary: false
+    default_tunnel_enabled: false
+
+variables:
+  - key: "MC_VERSION"
+    name: "Minecraft バージョン"
+    description: "latest または 1.21.4 などのバージョン番号"
+    type: "string"
+    default: "1.21.4"
+    required: true
+    validation_regex: "^(latest|[0-9]+\\.[0-9]+(\\.[0-9]+)?)$"
+    user_viewable: true
+    user_editable: true
+  - key: "PAPER_BUILD"
+    name: "Paper ビルド番号"
+    description: "latest で最新の安定ビルドを自動取得します"
+    type: "string"
+    default: "latest"
+    required: true
+    validation_regex: "^(latest|[0-9]+)$"
+    user_viewable: true
+    user_editable: true
+  - key: "SERVER_JARFILE"
+    name: "サーバー JAR ファイル名"
+    description: "起動対象の JAR ファイル名"
+    type: "string"
+    default: "server.jar"
+    required: true
+    validation_regex: "^[a-zA-Z0-9._-]+\\.jar$"
+    user_viewable: true
+    user_editable: false
+  - key: "EULA"
+    name: "Minecraft EULA 同意"
+    description: "Mojang の EULA に同意する場合は true"
+    type: "boolean"
+    default: "true"
+    required: true
+    user_viewable: true
+    user_editable: true
+  - key: "MAX_PLAYERS"
+    name: "最大プレイヤー数"
+    description: "同時接続可能なプレイヤー上限"
+    type: "integer"
+    default: "20"
+    required: true
+    min: 1
+    max: 500
+    user_viewable: true
+    user_editable: true
+  - key: "JVM_FLAGS"
+    name: "追加 JVM フラグ"
+    description: "G1GC などの JVM チューニング引数"
+    type: "string"
+    default: "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200"
+    required: false
+    validation_regex: "^[a-zA-Z0-9=+:,./_ -]*$"
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: "eula.txt"
+    format: "properties"
+    create_if_missing: true
+    set:
+      eula: "{{EULA}}"
+  - path: "server.properties"
+    format: "properties"
+    create_if_missing: true
+    set:
+      server-port: "25565"
+      max-players: "{{MAX_PLAYERS}}"
+      motd: "A Minecraft Server powered by ProxPanel"
+
+install:
+  image: "debian:bookworm-slim"
+  packages: ["curl", "jq", "ca-certificates"]
+  timeout_seconds: 600
+  script: |
+    #!/bin/sh
+    set -eu
+    cd /mnt/server
+    VER="${MC_VERSION}"
+    if [ "${VER}" = "latest" ]; then
+      VER=$(curl -fsSL https://api.papermc.io/v2/projects/paper | jq -r '.versions[-1]')
+    fi
+    BUILD="${PAPER_BUILD}"
+    if [ "${BUILD}" = "latest" ]; then
+      BUILD=$(curl -fsSL "https://api.papermc.io/v2/projects/paper/versions/${VER}/builds" | jq -r '.builds[-1].build')
+    fi
+    DL_NAME="paper-${VER}-${BUILD}.jar"
+    curl -fsSL "https://api.papermc.io/v2/projects/paper/versions/${VER}/builds/${BUILD}/downloads/${DL_NAME}" -o "${SERVER_JARFILE}"

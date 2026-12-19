@@ -1,0 +1,30 @@
+# Binaries & Build artifacts
+bin/
+dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Runtime data (SQLite DB, WAL, server volumes, generated keys)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Frontend dependencies & build output (except embedded fallback)
+web/node_modules/
+web/dist/
+internal/webui/dist/*
+!internal/webui/dist/index.html
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.env
+.env.local

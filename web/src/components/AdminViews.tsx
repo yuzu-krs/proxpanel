@@ -1,0 +1,1172 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  Code,
+  CopyButton,
+  Group,
+  Modal,
+  Paper,
+  PasswordInput,
+  Progress,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
+import { Check, Copy, FileCode, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { apiFetch } from '../api';
+import {
+  AuditLog,
+  ExternalAPIKey,
+  GameTemplate,
+  NodeInfo,
+  ProxlaneOverview,
+  User,
+  WebhookDelivery,
+  WebhookEndpoint,
+} from '../types';
+import { formatBytes, formatDateTime } from '../i18n';
+
+// --- 1. Proxlane Admin Console ---
+
+export function ProxlaneAdminView({
+  proxlane,
+  onRefresh,
+  notify,
+}: {
+  proxlane: ProxlaneOverview | null;
+  onRefresh: () => void;
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
+  const [tokenInput, setTokenInput] = useState('');
+  const [resProto, setResProto] = useState<'tcp' | 'udp'>('tcp');
+  const [resSub, setResSub] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const saveToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenInput.trim()) return;
+    setLoading(true);
+    try {
+      await apiFetch('/api/v1/admin/proxlane/token', {
+        method: 'PUT',
+        body: JSON.stringify({ token: tokenInput }),
+      });
+      setTokenInput('');
+      onRefresh();
+      notify('Proxlane Automation Token を更新しました');
+    } catch (ex: any) {
+      notify(ex.message, true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const bwPct =
+    proxlane && proxlane.bandwidth_limit_bytes > 0
+      ? Math.min(100, Math.round((proxlane.bandwidth_used_bytes / proxlane.bandwidth_limit_bytes) * 100))
+      : 0;
+
+  return (
+    <Stack gap="md">
+      <Box>
+        <Text fw={700} size="md">
+          Proxlane 連携・エンドポイント管理
+        </Text>
+        <Text size="xs" c="dimmed">
+          運営者の Automation Token に紐づくトンネル枠・固定ポート予約を一元管理します。
+        </Text>
+      </Box>
+
+      <Paper p="md">
+        <Group justify="space-between" mb="sm">
+          <Group gap="xs">
+            <Text size="xs" fw={600} tt="uppercase">
+              AGENT TOKEN CREDENTIAL
+            </Text>
+            {proxlane?.configured ? (
+              <Badge color="teal" variant="outline" className="mono-num">
+                LINKED ({proxlane.token_masked})
+              </Badge>
+            ) : (
+              <Badge color="gray" variant="outline">
+                UNCONFIGURED
+              </Badge>
+            )}
+          </Group>
+
+          {proxlane?.configured && (
+            <Group gap={6}>
+              <Button
+                variant="default"
+                leftSection={<RefreshCw size={13} />}
+                onClick={async () => {
+                  await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
+                  onRefresh();
+                  notify('枠情報を同期しました');
+                }}
+              >
+                同期
+              </Button>
+              <Button
+                color="red"
+                variant="outline"
+                onClick={async () => {
+                  if (!window.confirm('Proxlane 連携を解除しますか？')) return;
+                  await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
+                  onRefresh();
+                  notify('連携を解除しました');
+                }}
+              >
+                解除
+              </Button>
+            </Group>
+          )}
+        </Group>
+
+        <form onSubmit={saveToken}>
+          <Group gap="xs">
+            <PasswordInput
+              style={{ flex: 1 }}
+              placeholder="PROXLANE_AGENT_TOKEN"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+            <Button type="submit" loading={loading}>
+              トークン保存
+            </Button>
+          </Group>
+        </form>
+
+        {proxlane?.mock_mode && (
+          <Group gap={6} mt="xs">
+            <Text size="xs" c="dimmed">
+              Mock Presets:
+            </Text>
+            {[
+              { label: 'FREE (1 slot)', tok: 'pxl_free_demo_0001' },
+              { label: 'PLUS (3 slots)', tok: 'pxl_plus_demo_0002' },
+              { label: 'PRO (10 slots)', tok: 'pxl_pro_demo_0003' },
+            ].map((p) => (
+              <Button
+                key={p.label}
+                size="compact-xs"
+                variant="default"
+                onClick={() => setTokenInput(p.tok)}
+              >
+                {p.label}
+              </Button>
+            ))}
+          </Group>
+        )}
+      </Paper>
+
+      {proxlane?.configured && (
+        <>
+          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+            <Paper p="sm">
+              <Text size="xs" c="dimmed" fw={600}>
+                SUBSCRIPTION PLAN
+              </Text>
+              <Text className="mono-num" fw={700} size="lg" tt="uppercase" mt={4}>
+                {proxlane.plan_name}
+              </Text>
+              <Text size="xs" c="dimmed">
+                UDP: {proxlane.udp_allowed ? 'ENABLED' : 'DISABLED'}
+              </Text>
+            </Paper>
+
+            <Paper p="sm">
+              <Text size="xs" c="dimmed" fw={600}>
+                CONCURRENT TUNNELS
+              </Text>
+              <Text className="mono-num" fw={700} size="lg" mt={4}>
+                {proxlane.used_tunnels_total} / {proxlane.max_tunnels}
+              </Text>
+              <Text size="xs" c="teal" className="mono-num">
+                AVAILABLE: {proxlane.available_tunnels}
+              </Text>
+            </Paper>
+
+            <Paper p="sm">
+              <Text size="xs" c="dimmed" fw={600}>
+                RESERVED ENDPOINTS
+              </Text>
+              <Text className="mono-num" fw={700} size="lg" mt={4}>
+                TCP {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
+                {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
+              </Text>
+            </Paper>
+
+            <Paper p="sm">
+              <Text size="xs" c="dimmed" fw={600}>
+                MONTHLY BANDWIDTH
+              </Text>
+              <Text className="mono-num" fw={700} size="sm" mt={4} mb={6}>
+                {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
+                {formatBytes(proxlane.bandwidth_limit_bytes)}
+              </Text>
+              <Progress value={bwPct} size="xs" color={bwPct >= 80 ? 'yellow' : 'teal'} />
+            </Paper>
+          </SimpleGrid>
+
+          <Paper p="sm">
+            <Group justify="space-between" mb="sm">
+              <Text fw={600} size="sm">
+                予約固定エンドポイント一覧
+              </Text>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await apiFetch('/api/v1/admin/proxlane/endpoints', {
+                      method: 'POST',
+                      body: JSON.stringify({ protocol: resProto, subdomain: resSub }),
+                    });
+                    setResSub('');
+                    onRefresh();
+                    notify('固定エンドポイントを予約しました');
+                  } catch (ex: any) {
+                    notify(ex.message, true);
+                  }
+                }}
+              >
+                <Group gap={6}>
+                  <Select
+                    w={85}
+                    value={resProto}
+                    onChange={(v) => v && setResProto(v as 'tcp' | 'udp')}
+                    data={[
+                      { value: 'tcp', label: 'TCP' },
+                      { value: 'udp', label: 'UDP' },
+                    ]}
+                  />
+                  <TextInput
+                    placeholder="subdomain (例: mc-sub)"
+                    value={resSub}
+                    onChange={(e) => setResSub(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
+                  <Button type="submit" leftSection={<Plus size={13} />}>
+                    予約確保
+                  </Button>
+                </Group>
+              </form>
+            </Group>
+
+            <Table>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={90}>PROTOCOL</Table.Th>
+                  <Table.Th>PUBLIC ENDPOINT</Table.Th>
+                  <Table.Th>ASSIGNED INSTANCE</Table.Th>
+                  <Table.Th ta="right" w={80}>
+                    RELEASE
+                  </Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {(proxlane.reserved_endpoints || []).map((ep) => (
+                  <Table.Tr key={ep.id}>
+                    <Table.Td>
+                      <Badge size="xs" variant="outline">
+                        {ep.protocol.toUpperCase()}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <Code className="mono-num">
+                        {ep.public_host}:{ep.remote_port}
+                      </Code>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="xs" c={ep.assigned_server_name ? undefined : 'dimmed'}>
+                        {ep.assigned_server_name || 'UNASSIGNED'}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td ta="right">
+                      {!ep.assigned_server_id && (
+                        <ActionIcon
+                          size="sm"
+                          color="red"
+                          variant="subtle"
+                          onClick={async () => {
+                            await apiFetch(`/api/v1/admin/proxlane/endpoints/${ep.id}`, {
+                              method: 'DELETE',
+                            });
+                            onRefresh();
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </ActionIcon>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Paper>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+// --- 2. Users Admin Table ---
+
+export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+  const [users, setUsers] = useState<User[]>([]);
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState<'user' | 'admin'>('user');
+
+  const load = () => {
+    apiFetch<{ data: User[] }>('/api/v1/admin/users').then((r) => setUsers(r.data));
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <Stack gap="md">
+      <Box>
+        <Text fw={700} size="md">
+          ユーザー管理
+        </Text>
+        <Text size="xs" c="dimmed">
+          ローカルアカウントおよび外部契約サイト連携ユーザーの権限・有効状態を管理します。
+        </Text>
+      </Box>
+
+      <Paper p="sm">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await apiFetch('/api/v1/admin/users', {
+                method: 'POST',
+                body: JSON.stringify({
+                  username,
+                  email,
+                  display_name: displayName,
+                  password,
+                  global_role: role,
+                }),
+              });
+              setUsername('');
+              setEmail('');
+              setDisplayName('');
+              setPassword('');
+              load();
+              notify('ユーザーを追加しました');
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+            <TextInput
+              required
+              placeholder="username"
+              value={username}
+              onChange={(e) => setUsername(e.currentTarget.value)}
+            />
+            <TextInput
+              required
+              type="email"
+              placeholder="email@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.currentTarget.value)}
+            />
+            <TextInput
+              placeholder="Display Name"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.currentTarget.value)}
+            />
+            <PasswordInput
+              required
+              minLength={8}
+              placeholder="Password (8+)"
+              value={password}
+              onChange={(e) => setPassword(e.currentTarget.value)}
+            />
+            <Group gap={6} wrap="nowrap">
+              <Select
+                value={role}
+                onChange={(v) => v && setRole(v as 'user' | 'admin')}
+                data={[
+                  { value: 'user', label: 'USER' },
+                  { value: 'admin', label: 'ADMIN' },
+                ]}
+              />
+              <Button type="submit">作成</Button>
+            </Group>
+          </SimpleGrid>
+        </form>
+      </Paper>
+
+      <Paper p={0}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>USER</Table.Th>
+              <Table.Th>EMAIL</Table.Th>
+              <Table.Th w={110}>ROLE</Table.Th>
+              <Table.Th w={110}>STATUS</Table.Th>
+              <Table.Th ta="right" w={210}>
+                ACTIONS
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {users.map((u) => (
+              <Table.Tr key={u.id}>
+                <Table.Td>
+                  <Text size="xs" fw={600}>
+                    {u.display_name}
+                  </Text>
+                  <Text size="xs" ff="monospace" c="dimmed">
+                    @{u.username} {u.external_id ? `· ext:${u.external_id}` : ''}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" ff="monospace">
+                    {u.email}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Badge color={u.global_role === 'admin' ? 'teal' : 'gray'} variant="outline">
+                    {u.global_role}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Badge color={u.is_active ? 'teal' : 'red'} variant="outline">
+                    {u.is_active ? 'ACTIVE' : 'DISABLED'}
+                  </Badge>
+                </Table.Td>
+                <Table.Td ta="right">
+                  <Group gap={6} justify="flex-end">
+                    <Button
+                      size="compact-xs"
+                      variant="default"
+                      onClick={async () => {
+                        try {
+                          await apiFetch(`/api/v1/admin/users/${u.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({
+                              global_role: u.global_role === 'admin' ? 'user' : 'admin',
+                            }),
+                          });
+                          load();
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      権限切替
+                    </Button>
+                    <Button
+                      size="compact-xs"
+                      variant="default"
+                      onClick={async () => {
+                        try {
+                          await apiFetch(`/api/v1/admin/users/${u.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ is_active: !u.is_active }),
+                          });
+                          load();
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      {u.is_active ? '停止' : '有効化'}
+                    </Button>
+                    <ActionIcon
+                      size="sm"
+                      color="red"
+                      variant="subtle"
+                      onClick={async () => {
+                        if (!window.confirm(`${u.username} を削除しますか？`)) return;
+                        try {
+                          await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
+                          load();
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </ActionIcon>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Paper>
+    </Stack>
+  );
+}
+
+// --- 3. External Provisioning API & Webhooks ---
+
+export function ExternalAPIAdminView({
+  notify,
+}: {
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
+  const [keys, setKeys] = useState<ExternalAPIKey[]>([]);
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
+  const [keyName, setKeyName] = useState('');
+  const [allowedIps, setAllowedIps] = useState('');
+  const [issuedPlainKey, setIssuedPlainKey] = useState('');
+
+  const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
+  const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
+  const [whName, setWhName] = useState('');
+  const [whUrl, setWhUrl] = useState('');
+  const [issuedWhSecret, setIssuedWhSecret] = useState('');
+
+  const load = () => {
+    apiFetch<{ data: ExternalAPIKey[]; available_scopes: string[] }>(
+      '/api/v1/admin/external-keys'
+    ).then((res) => {
+      setKeys(res.data);
+      setScopes(res.available_scopes);
+      if (selectedScopes.length === 0) setSelectedScopes(res.available_scopes);
+    });
+    apiFetch<{ data: WebhookEndpoint[] }>('/api/v1/admin/webhooks').then((r) =>
+      setWebhooks(r.data)
+    );
+    apiFetch<{ data: WebhookDelivery[] }>('/api/v1/admin/webhooks/deliveries').then((r) =>
+      setDeliveries(r.data)
+    );
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <Stack gap="md">
+      <Box>
+        <Text fw={700} size="md">
+          外部プロビジョニング API (`/api/external/v1`)
+        </Text>
+        <Text size="xs" c="dimmed">
+          外部の契約サイト・決済システムからサーバーの自動構築・Suspend・解約削除を制御する API キーと Webhook を管理します。
+        </Text>
+      </Box>
+
+      <Paper p="md">
+        <Text fw={600} size="sm" mb="xs">
+          Application API キー発行
+        </Text>
+
+        {issuedPlainKey && (
+          <Alert color="teal" variant="light" mb="sm" py="xs">
+            <Group justify="space-between">
+              <Code className="mono-num">{issuedPlainKey}</Code>
+              <CopyButton value={issuedPlainKey}>
+                {({ copied, copy }) => (
+                  <Button
+                    size="compact-xs"
+                    leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                    onClick={copy}
+                  >
+                    {copied ? 'Copied' : 'Copy Secret'}
+                  </Button>
+                )}
+              </CopyButton>
+            </Group>
+          </Alert>
+        )}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const ips = allowedIps
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const res = await apiFetch<{ plain_key: string }>('/api/v1/admin/external-keys', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name: keyName,
+                  scopes: selectedScopes,
+                  allowed_ips: ips,
+                }),
+              });
+              setIssuedPlainKey(res.plain_key);
+              setKeyName('');
+              load();
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mb="xs">
+            <TextInput
+              required
+              placeholder="Key Name (例: Billing Production)"
+              value={keyName}
+              onChange={(e) => setKeyName(e.currentTarget.value)}
+            />
+            <TextInput
+              placeholder="Allowed IPs / CIDR (空欄=制限なし)"
+              value={allowedIps}
+              onChange={(e) => setAllowedIps(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+          </SimpleGrid>
+
+          <Checkbox.Group value={selectedScopes} onChange={setSelectedScopes} mb="sm">
+            <Group gap="sm">
+              {scopes.map((sc) => (
+                <Checkbox
+                  key={sc}
+                  size="xs"
+                  value={sc}
+                  label={<Code className="mono-num">{sc}</Code>}
+                />
+              ))}
+            </Group>
+          </Checkbox.Group>
+
+          <Button type="submit">API キー発行</Button>
+        </form>
+
+        <Table mt="sm">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>NAME</Table.Th>
+              <Table.Th w={150}>PREFIX</Table.Th>
+              <Table.Th>SCOPES</Table.Th>
+              <Table.Th w={170}>LAST USED</Table.Th>
+              <Table.Th ta="right" w={130}>
+                ACTIONS
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {keys.map((k) => (
+              <Table.Tr key={k.id}>
+                <Table.Td>
+                  <Group gap={6}>
+                    <Text size="xs" fw={600}>
+                      {k.name}
+                    </Text>
+                    {k.is_revoked && (
+                      <Badge size="xs" color="red" variant="outline">
+                        REVOKED
+                      </Badge>
+                    )}
+                  </Group>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{k.key_prefix}...</Code>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" ff="monospace" c="dimmed">
+                    {k.scopes.join(', ')}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num" c="dimmed">
+                    {formatDateTime(k.last_used_at)}
+                  </Text>
+                </Table.Td>
+                <Table.Td ta="right">
+                  <Group gap={6} justify="flex-end">
+                    {!k.is_revoked && (
+                      <Button
+                        size="compact-xs"
+                        color="yellow"
+                        variant="outline"
+                        onClick={async () => {
+                          await apiFetch(`/api/v1/admin/external-keys/${k.id}/revoke`, {
+                            method: 'POST',
+                          });
+                          load();
+                        }}
+                      >
+                        失効
+                      </Button>
+                    )}
+                    <ActionIcon
+                      size="sm"
+                      color="red"
+                      variant="subtle"
+                      onClick={async () => {
+                        await apiFetch(`/api/v1/admin/external-keys/${k.id}`, {
+                          method: 'DELETE',
+                        });
+                        load();
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </ActionIcon>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Paper>
+
+      <Paper p="md">
+        <Text fw={600} size="sm" mb="xs">
+          Outbound Webhook 通知先 (`HMAC-SHA256`)
+        </Text>
+
+        {issuedWhSecret && (
+          <Alert color="teal" variant="light" mb="sm" py="xs">
+            <Text size="xs" ff="monospace">
+              Signing Secret: <strong>{issuedWhSecret}</strong>
+            </Text>
+          </Alert>
+        )}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const res = await apiFetch<{ signing_secret: string }>('/api/v1/admin/webhooks', {
+                method: 'POST',
+                body: JSON.stringify({ name: whName, target_url: whUrl }),
+              });
+              setIssuedWhSecret(res.signing_secret);
+              setWhName('');
+              setWhUrl('');
+              load();
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <Group gap="xs" mb="sm">
+            <TextInput
+              required
+              placeholder="Webhook Name"
+              value={whName}
+              onChange={(e) => setWhName(e.currentTarget.value)}
+            />
+            <TextInput
+              style={{ flex: 1 }}
+              required
+              placeholder="https://billing.example.com/webhooks/proxpanel"
+              value={whUrl}
+              onChange={(e) => setWhUrl(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+            <Button type="submit">登録</Button>
+          </Group>
+        </form>
+
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>NAME</Table.Th>
+              <Table.Th>ENDPOINT URL</Table.Th>
+              <Table.Th ta="right" w={80}>
+                DELETE
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {webhooks.map((wh) => (
+              <Table.Tr key={wh.id}>
+                <Table.Td>
+                  <Text size="xs" fw={600}>
+                    {wh.name}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{wh.target_url}</Code>
+                </Table.Td>
+                <Table.Td ta="right">
+                  <ActionIcon
+                    size="sm"
+                    color="red"
+                    variant="subtle"
+                    onClick={async () => {
+                      await apiFetch(`/api/v1/admin/webhooks/${wh.id}`, { method: 'DELETE' });
+                      load();
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+
+        {deliveries.length > 0 && (
+          <Box mt="sm">
+            <Text size="xs" fw={600} c="dimmed" mb={4}>
+              RECENT DELIVERIES
+            </Text>
+            {deliveries.slice(0, 6).map((d) => (
+              <Group key={d.id} justify="space-between" py={2}>
+                <Code className="mono-num">
+                  {d.event_type} ({d.status})
+                </Code>
+                <Text size="xs" className="mono-num" c="dimmed">
+                  HTTP {d.http_status} · {formatDateTime(d.created_at)}
+                </Text>
+              </Group>
+            ))}
+          </Box>
+        )}
+      </Paper>
+    </Stack>
+  );
+}
+
+// --- 4. Nodes, Game Templates, Audit Logs ---
+
+export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+  const [nodes, setNodes] = useState<NodeInfo[]>([]);
+  const [name, setName] = useState('');
+  const [addr, setAddr] = useState('');
+  const [enrollToken, setEnrollToken] = useState('');
+
+  const load = () => {
+    apiFetch<{ data: NodeInfo[] }>('/api/v1/admin/nodes').then((r) => setNodes(r.data));
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <Stack gap="md">
+      <Box>
+        <Text fw={700} size="md">
+          ノード管理
+        </Text>
+        <Text size="xs" c="dimmed">
+          ゲームコンテナおよび Proxlane トンネルを実行するホストノード一覧です。
+        </Text>
+      </Box>
+
+      {enrollToken && (
+        <Alert color="teal" variant="light" py="xs">
+          <Text size="xs" mb={4}>
+            増設マシンで以下のワンタイム登録コマンドを実行してください (15分有効):
+          </Text>
+          <Code block className="mono-num">
+            {`proxpanel agent enroll --panel-url ${window.location.origin} --token ${enrollToken}`}
+          </Code>
+        </Alert>
+      )}
+
+      <Paper p="sm">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const res = await apiFetch<{ enrollment_token: string }>('/api/v1/admin/nodes', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  address: addr,
+                  memory_total_mb: 16384,
+                  disk_total_mb: 204800,
+                }),
+              });
+              setEnrollToken(res.enrollment_token);
+              setName('');
+              setAddr('');
+              load();
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <Group gap="xs">
+            <TextInput
+              required
+              placeholder="Node Name (例: node-tokyo-2)"
+              value={name}
+              onChange={(e) => setName(e.currentTarget.value)}
+            />
+            <TextInput
+              style={{ flex: 1 }}
+              placeholder="https://192.168.1.20:8443"
+              value={addr}
+              onChange={(e) => setAddr(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+            <Button type="submit">増設トークン発行</Button>
+          </Group>
+        </form>
+      </Paper>
+
+      <Paper p={0}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>NODE</Table.Th>
+              <Table.Th w={110}>STATUS</Table.Th>
+              <Table.Th>ADDRESS</Table.Th>
+              <Table.Th w={180}>CAPACITY</Table.Th>
+              <Table.Th w={180}>PROXLANE CLI</Table.Th>
+              <Table.Th ta="right" w={70} />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {nodes.map((n) => (
+              <Table.Tr key={n.id}>
+                <Table.Td>
+                  <Text size="xs" fw={600}>
+                    {n.name}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Badge color={n.status === 'online' ? 'teal' : 'gray'} variant="outline">
+                    {n.status}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{n.address}</Code>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num">
+                    {n.memory_total_mb}M / {n.disk_total_mb}M
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num" c="dimmed">
+                    {n.proxlane_cli_version || 'bundled'}
+                  </Text>
+                </Table.Td>
+                <Table.Td ta="right">
+                  {!n.is_local && (
+                    <ActionIcon
+                      size="sm"
+                      color="red"
+                      variant="subtle"
+                      onClick={async () => {
+                        try {
+                          await apiFetch(`/api/v1/admin/nodes/${n.id}`, { method: 'DELETE' });
+                          load();
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </ActionIcon>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Paper>
+    </Stack>
+  );
+}
+
+export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+  const [templates, setTemplates] = useState<GameTemplate[]>([]);
+  const [yamlText, setYamlText] = useState('');
+  const [showImport, setShowImport] = useState(false);
+
+  const load = () => {
+    apiFetch<{ data: GameTemplate[] }>('/api/v1/templates').then((r) => setTemplates(r.data));
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  return (
+    <Stack gap="md">
+      <Group justify="space-between">
+        <Box>
+          <Text fw={700} size="md">
+            ゲームテンプレート管理 (YAML Egg)
+          </Text>
+          <Text size="xs" c="dimmed">
+            公式同梱テンプレートおよびカスタム YAML テンプレートを管理します。
+          </Text>
+        </Box>
+        <Button leftSection={<FileCode size={14} />} onClick={() => setShowImport(true)}>
+          カスタム YAML 登録
+        </Button>
+      </Group>
+
+      <Modal
+        opened={showImport}
+        onClose={() => setShowImport(false)}
+        title="カスタム GameTemplate YAML インポート"
+        size="lg"
+      >
+        <Textarea
+          rows={14}
+          placeholder="apiVersion: proxpanel.io/v1&#10;kind: GameTemplate..."
+          value={yamlText}
+          onChange={(e) => setYamlText(e.currentTarget.value)}
+          styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
+        />
+        <Group justify="flex-end" mt="sm">
+          <Button variant="default" onClick={() => setShowImport(false)}>
+            キャンセル
+          </Button>
+          <Button
+            onClick={async () => {
+              try {
+                await apiFetch('/api/v1/admin/templates', {
+                  method: 'POST',
+                  body: JSON.stringify({ yaml: yamlText }),
+                });
+                setYamlText('');
+                setShowImport(false);
+                load();
+                notify('テンプレートを登録しました');
+              } catch (ex: any) {
+                notify(ex.message, true);
+              }
+            }}
+          >
+            検証して保存
+          </Button>
+        </Group>
+      </Modal>
+
+      <Paper p={0}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>TEMPLATE</Table.Th>
+              <Table.Th w={190}>SLUG</Table.Th>
+              <Table.Th w={100}>SOURCE</Table.Th>
+              <Table.Th w={90}>VERSION</Table.Th>
+              <Table.Th ta="right" w={70} />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {templates.map((t) => (
+              <Table.Tr key={t.id}>
+                <Table.Td>
+                  <Text size="xs" fw={600}>
+                    {t.name}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {t.description}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{t.slug}</Code>
+                </Table.Td>
+                <Table.Td>
+                  <Badge
+                    size="xs"
+                    color={t.source_type === 'official' ? 'teal' : 'gray'}
+                    variant="outline"
+                  >
+                    {t.source_type}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num">
+                    v{t.version}
+                  </Text>
+                </Table.Td>
+                <Table.Td ta="right">
+                  {t.source_type !== 'official' && (
+                    <ActionIcon
+                      size="sm"
+                      color="red"
+                      variant="subtle"
+                      onClick={async () => {
+                        try {
+                          await apiFetch(`/api/v1/admin/templates/${t.id}`, { method: 'DELETE' });
+                          load();
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </ActionIcon>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Paper>
+    </Stack>
+  );
+}
+
+export function AuditLogsAdminView() {
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  useEffect(() => {
+    apiFetch<{ data: AuditLog[] }>('/api/v1/admin/audit-logs').then((r) => setLogs(r.data));
+  }, []);
+
+  return (
+    <Stack gap="md">
+      <Text fw={700} size="md">
+        操作監査ログ
+      </Text>
+      <Paper p={0}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th w={180}>TIMESTAMP</Table.Th>
+              <Table.Th w={200}>ACTION</Table.Th>
+              <Table.Th>ACTOR</Table.Th>
+              <Table.Th w={140}>IP ADDRESS</Table.Th>
+              <Table.Th>TARGET</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {logs.map((l) => (
+              <Table.Tr key={l.id}>
+                <Table.Td>
+                  <Text size="xs" className="mono-num" c="dimmed">
+                    {formatDateTime(l.created_at)}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{l.action}</Code>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" ff="monospace">
+                    {l.actor_name || l.actor_type}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num" c="dimmed">
+                    {l.ip_address}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="xs" className="mono-num" c="dimmed">
+                    {l.target_type}:{l.target_id.slice(-8)}
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Paper>
+    </Stack>
+  );
+}

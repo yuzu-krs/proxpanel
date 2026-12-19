@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="docs/assets/logo.png" width="72" height="72" alt="ProxPanel Logo" />
+</p>
+
 # ProxPanel
 
 **Proxlane ネイティブ連携・セルフホスト型オープンソース ゲームサーバー管理パネル**

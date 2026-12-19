@@ -29,7 +29,6 @@ import {
   ScrollText,
   Server as ServerIcon,
   Sun,
-  TerminalSquare,
   UserCircle,
   Users,
 } from 'lucide-react';
@@ -188,7 +187,13 @@ export function App() {
                 closeMobile();
               }}
             >
-              <TerminalSquare size={17} color="var(--mantine-color-teal-5)" />
+              <img
+                src="/logo.png"
+                alt="ProxPanel"
+                width={22}
+                height={22}
+                style={{ display: 'block' }}
+              />
               <Text fw={700} size="sm" lts="0.03em">
                 PROXPANEL
               </Text>

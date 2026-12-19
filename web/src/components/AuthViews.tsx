@@ -14,7 +14,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { AlertCircle, TerminalSquare } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 import { User } from '../types';
 
@@ -60,7 +60,13 @@ export function SetupWizardView({
     <Center mih="100vh" p="md">
       <Paper w="100%" maw={480} p="lg">
         <Group gap="xs" mb="xs">
-          <TerminalSquare size={18} color="var(--mantine-color-teal-5)" />
+          <img
+            src="/logo.png"
+            alt="ProxPanel"
+            width={24}
+            height={24}
+            style={{ display: 'block' }}
+          />
           <Text fw={700} size="sm" tt="uppercase" lts="0.04em">
             ProxPanel // Initial Provisioning
           </Text>
@@ -173,7 +179,13 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
     <Center mih="100vh" p="md">
       <Paper w="100%" maw={380} p="lg">
         <Group gap="xs" mb={4}>
-          <TerminalSquare size={18} color="var(--mantine-color-teal-5)" />
+          <img
+            src="/logo.png"
+            alt="ProxPanel"
+            width={24}
+            height={24}
+            style={{ display: 'block' }}
+          />
           <Text fw={700} size="sm" tt="uppercase" lts="0.04em">
             ProxPanel
           </Text>

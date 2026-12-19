@@ -20,6 +20,7 @@ import (
 
 	"github.com/yuzu-krs/proxpanel/internal/agent"
 	"github.com/yuzu-krs/proxpanel/internal/agent/runtime"
+	"github.com/yuzu-krs/proxpanel/internal/agent/tunnel"
 	"github.com/yuzu-krs/proxpanel/internal/api"
 	"github.com/yuzu-krs/proxpanel/internal/api/ws"
 	"github.com/yuzu-krs/proxpanel/internal/datamigrator"
@@ -68,21 +69,23 @@ func main() {
 
 func newAllInOneCmd() *cobra.Command {
 	var (
-		listenAddr  string
-		dataDir     string
-		runtimeMode string
-		mockPx      bool
-		pxAPIURL    string
-		pxBin       string
+		listenAddr    string
+		extListenAddr string
+		dataDir       string
+		runtimeMode   string
+		mockPx        bool
+		pxAPIURL      string
+		pxBin         string
 	)
 	cmd := &cobra.Command{
 		Use:   "all-in-one",
 		Short: "Run Control Plane (Panel UI/API/SQLite) and Local Node Agent in a single process",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServerProcess(cmd.Context(), true, listenAddr, dataDir, runtimeMode, mockPx, pxAPIURL, pxBin)
+			return runServerProcess(cmd.Context(), true, listenAddr, extListenAddr, dataDir, runtimeMode, mockPx, pxAPIURL, pxBin)
 		},
 	}
-	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "HTTP listen address")
+	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "Admin Panel HTTP listen address (private LAN)")
+	cmd.Flags().StringVar(&extListenAddr, "external-api-listen", envOr("PROXPANEL_EXTERNAL_LISTEN", "127.0.0.1:8081"), "Isolated External API listen address for Proxlane HTTP tunnel")
 	cmd.Flags().StringVar(&dataDir, "data-dir", envOr("PROXPANEL_DATA_DIR", "./data"), "Data directory path")
 	cmd.Flags().StringVar(&runtimeMode, "runtime", envOr("PROXPANEL_RUNTIME", "auto"), "Container runtime (auto|docker|mock)")
 	cmd.Flags().BoolVar(&mockPx, "mock-proxlane", strings.EqualFold(os.Getenv("PROXLANE_MOCK"), "true"), "Enable built-in Proxlane API & CLI mock")
@@ -93,29 +96,33 @@ func newAllInOneCmd() *cobra.Command {
 
 func newPanelCmd() *cobra.Command {
 	var (
-		listenAddr string
-		dataDir    string
-		mockPx     bool
-		pxAPIURL   string
+		listenAddr    string
+		extListenAddr string
+		dataDir       string
+		mockPx        bool
+		pxAPIURL      string
+		pxBin         string
 	)
 	cmd := &cobra.Command{
 		Use:   "panel",
 		Short: "Run Control Plane only (for multi-node deployments)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServerProcess(cmd.Context(), false, listenAddr, dataDir, "mock", mockPx, pxAPIURL, "")
+			return runServerProcess(cmd.Context(), false, listenAddr, extListenAddr, dataDir, "mock", mockPx, pxAPIURL, pxBin)
 		},
 	}
-	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "HTTP listen address")
+	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "Admin Panel HTTP listen address (private LAN)")
+	cmd.Flags().StringVar(&extListenAddr, "external-api-listen", envOr("PROXPANEL_EXTERNAL_LISTEN", "127.0.0.1:8081"), "Isolated External API listen address for Proxlane HTTP tunnel")
 	cmd.Flags().StringVar(&dataDir, "data-dir", envOr("PROXPANEL_DATA_DIR", "./data"), "Data directory path")
 	cmd.Flags().BoolVar(&mockPx, "mock-proxlane", strings.EqualFold(os.Getenv("PROXLANE_MOCK"), "true"), "Enable built-in Proxlane API mock")
 	cmd.Flags().StringVar(&pxAPIURL, "proxlane-api", envOr("PROXLANE_API_URL", "https://proxlane.com"), "Proxlane Control API base URL")
+	cmd.Flags().StringVar(&pxBin, "proxlane-bin", os.Getenv("PROXLANE_BIN"), "Explicit path to proxlane CLI binary")
 	return cmd
 }
 
 func runServerProcess(
 	parentCtx context.Context,
 	allInOne bool,
-	listenAddr, dataDir, runtimeMode string,
+	listenAddr, extListenAddr, dataDir, runtimeMode string,
 	mockPx bool,
 	pxAPIURL, pxBin string,
 ) error {
@@ -163,6 +170,7 @@ func runServerProcess(
 			AllInOne:           allInOne,
 			MockProxlane:       mockPx,
 			ProxlaneCLIVersion: cliVersion,
+			ExternalAPIListen:  extListenAddr,
 		},
 		store,
 		cipher,
@@ -171,6 +179,18 @@ func runServerProcess(
 		proxlane.NewClient(pxAPIURL, nil),
 		wsHub,
 	)
+
+	// Dedicated Proxlane HTTP Tunnel supervisor for the isolated External API listener
+	extTunnelSup := tunnel.NewSupervisor(
+		filepath.Join(absDataDir, "tunnels", "control-plane"),
+		cliBin,
+		cliArgs,
+		func(_, _, status, publicAddr, errCode, errMsg string) {
+			_ = store.Proxlane().UpdateExternalAPITunnelRuntime(context.Background(), status, publicAddr, errCode, errMsg)
+		},
+	)
+	defer extTunnelSup.StopAll()
+	svcContainer.ExtTunnelSup = extTunnelSup
 
 	var localEng *agent.Engine
 	if allInOne {
@@ -214,6 +234,21 @@ func runServerProcess(
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	var extHTTPSrv *http.Server
+	if strings.TrimSpace(extListenAddr) != "" {
+		extHTTPSrv = &http.Server{
+			Addr:              extListenAddr,
+			Handler:           api.NewExternalOnlyRouter(svcContainer),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			if err := extHTTPSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Warn("Isolated External API listener stopped", "addr", extListenAddr, "err", err)
+			}
+		}()
+		logger.Info("Isolated External API listener active", "listen", extListenAddr)
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -226,6 +261,9 @@ func runServerProcess(
 		logger.Info("Shutting down Proxpanel gracefully...")
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if extHTTPSrv != nil {
+			_ = extHTTPSrv.Shutdown(shutCtx)
+		}
 		return httpSrv.Shutdown(shutCtx)
 	case srvErr := <-errCh:
 		return srvErr

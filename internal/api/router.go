@@ -104,6 +104,8 @@ func NewRouter(svc *service.Container) http.Handler {
 				adm.Put("/proxlane/token", s.handleSetProxlaneToken)
 				adm.Delete("/proxlane/token", s.handleUnlinkProxlaneToken)
 				adm.Post("/proxlane/sync", s.handleSyncProxlane)
+				adm.Post("/proxlane/doctor", s.handleRunProxlaneDoctor)
+				adm.Put("/proxlane/external-tunnel", s.handleUpdateExternalAPITunnel)
 				adm.Post("/proxlane/endpoints", s.handleReserveProxlaneEndpoint)
 				adm.Delete("/proxlane/endpoints/{endpointID}", s.handleDeleteProxlaneEndpoint)
 
@@ -135,6 +137,47 @@ func NewRouter(svc *service.Container) http.Handler {
 	})
 
 	// 2. External Provisioning API (/api/external/v1) for Billing & Storefront Sites
+	s.mountExternalAPIRoutes(r)
+
+	// 3. Internal Agent RPC (/internal/agent/v1) for remote multi-node agents
+	r.Route("/internal/agent/v1", func(ag chi.Router) {
+		ag.Post("/enroll", s.handleAgentEnroll)
+		ag.Post("/events", s.handleAgentEventsPush)
+	})
+
+	// Embedded React SPA
+	r.Handle("/*", webui.SPAHandler())
+	return r
+}
+
+// NewExternalOnlyRouter creates an isolated HTTP handler exposing ONLY /api/external/v1/* (no Web UI, no Admin/Client login).
+// This listener is safely publishable via `proxlane http` without exposing the management panel.
+func NewExternalOnlyRouter(svc *service.Container) http.Handler {
+	s := &Server{
+		svc:      svc,
+		extLimit: newRateLimiter(600, time.Minute),
+	}
+	r := chi.NewRouter()
+	r.Use(middleware.Recoverer)
+	r.Use(securityHeadersMiddleware)
+
+	r.Get("/api/external/v1/health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "surface": "external_api_only"})
+	})
+	s.mountExternalAPIRoutes(r)
+
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]any{
+				"code":    "EXTERNAL_API_ONLY",
+				"message": "This endpoint exposes only the Proxpanel External Provisioning API (/api/external/v1).",
+			},
+		})
+	})
+	return r
+}
+
+func (s *Server) mountExternalAPIRoutes(r chi.Router) {
 	r.Route("/api/external/v1", func(ext chi.Router) {
 		ext.Get("/capacity", s.withExternalScope(domain.ScopeCatalogRead, s.handleExtCapacity))
 		ext.Get("/templates", s.withExternalScope(domain.ScopeCatalogRead, s.handleExtTemplates))
@@ -154,16 +197,6 @@ func NewRouter(svc *service.Container) http.Handler {
 		ext.Post("/servers/{serverID}/unsuspend", s.withExternalScope(domain.ScopeServersSuspend, s.handleExtUnsuspendServer))
 		ext.Delete("/servers/{serverID}", s.withExternalScope(domain.ScopeServersWrite, s.handleExtDeleteServer))
 	})
-
-	// 3. Internal Agent RPC (/internal/agent/v1) for remote multi-node agents
-	r.Route("/internal/agent/v1", func(ag chi.Router) {
-		ag.Post("/enroll", s.handleAgentEnroll)
-		ag.Post("/events", s.handleAgentEventsPush)
-	})
-
-	// Embedded React SPA
-	r.Handle("/*", webui.SPAHandler())
-	return r
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {

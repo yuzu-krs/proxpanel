@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzu-krs/proxpanel/internal/agent/tunnel"
 	"github.com/yuzu-krs/proxpanel/internal/api/ws"
 	"github.com/yuzu-krs/proxpanel/internal/domain"
 	"github.com/yuzu-krs/proxpanel/internal/nodegateway"
@@ -22,19 +23,21 @@ type Config struct {
 	AllInOne           bool
 	MockProxlane       bool
 	ProxlaneCLIVersion string
+	ExternalAPIListen  string
 	DefaultNodeMemMB   int
 	DefaultNodeDiskMB  int
 }
 
 // Container wires all application use-case services cleanly over Repository and NodeGateway interfaces.
 type Container struct {
-	Cfg      Config
-	Store    repository.Store
-	Cipher   *security.Cipher
-	CA       *security.InternalCA
-	Gateway  nodegateway.NodeGateway
-	PxClient *proxlane.Client
-	WSHub    *ws.Hub
+	Cfg          Config
+	Store        repository.Store
+	Cipher       *security.Cipher
+	CA           *security.InternalCA
+	Gateway      nodegateway.NodeGateway
+	PxClient     *proxlane.Client
+	ExtTunnelSup *tunnel.Supervisor
+	WSHub        *ws.Hub
 }
 
 func NewContainer(
@@ -83,6 +86,7 @@ func (c *Container) Bootstrap(ctx context.Context) (*domain.Node, error) {
 		}
 		localNode = n
 	}
+	c.ReconcileExternalAPITunnel(ctx)
 	return localNode, nil
 }
 

@@ -328,7 +328,13 @@ export function App() {
 
           {page === 'users' && isAdmin && <UsersAdminView notify={notify} />}
 
-          {page === 'external-api' && isAdmin && <ExternalAPIAdminView notify={notify} />}
+          {page === 'external-api' && isAdmin && (
+            <ExternalAPIAdminView
+              proxlane={proxlane}
+              onRefreshProxlane={refreshData}
+              notify={notify}
+            />
+          )}
 
           {page === 'nodes' && isAdmin && <NodesAdminView notify={notify} />}
 

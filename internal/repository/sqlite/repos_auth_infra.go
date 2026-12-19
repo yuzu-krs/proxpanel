@@ -448,12 +448,12 @@ func (r *proxlaneRepo) GetConfig(ctx context.Context) (*domain.ProxlaneConfig, e
 	var lastSync sql.NullString
 	var updatedStr string
 	err := r.s.reader().QueryRowContext(ctx, `
-		SELECT id, agent_token_enc, token_masked, plan_name, max_concurrent_tunnels, max_reserved_tcp, max_reserved_udp,
+		SELECT id, agent_token_enc, token_masked, plan_name, max_concurrent_tunnels, max_reserved_http, max_reserved_tcp, max_reserved_udp,
 		       udp_allowed, external_active_tunnels, bandwidth_used_bytes, bandwidth_limit_bytes, sync_status, last_synced_at, updated_at
 		FROM proxlane_config WHERE id = 'default'
 	`).Scan(
 		&cfg.ID, &cfg.AgentTokenEnc, &cfg.TokenMasked, &cfg.PlanName,
-		&cfg.MaxConcurrentTunnels, &cfg.MaxReservedTCP, &cfg.MaxReservedUDP,
+		&cfg.MaxConcurrentTunnels, &cfg.MaxReservedHTTP, &cfg.MaxReservedTCP, &cfg.MaxReservedUDP,
 		&udpInt, &cfg.ExternalActiveTunnels, &cfg.BandwidthUsedBytes, &cfg.BandwidthLimitBytes,
 		&cfg.SyncStatus, &lastSync, &updatedStr,
 	)
@@ -479,14 +479,15 @@ func (r *proxlaneRepo) SaveConfig(ctx context.Context, cfg *domain.ProxlaneConfi
 	cfg.UpdatedAt = domain.NowUTC()
 	_, err := r.s.writer().ExecContext(ctx, `
 		INSERT INTO proxlane_config (
-			id, agent_token_enc, token_masked, plan_name, max_concurrent_tunnels, max_reserved_tcp, max_reserved_udp,
+			id, agent_token_enc, token_masked, plan_name, max_concurrent_tunnels, max_reserved_http, max_reserved_tcp, max_reserved_udp,
 			udp_allowed, external_active_tunnels, bandwidth_used_bytes, bandwidth_limit_bytes, sync_status, last_synced_at, updated_at
-		) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			agent_token_enc = excluded.agent_token_enc,
 			token_masked = excluded.token_masked,
 			plan_name = excluded.plan_name,
 			max_concurrent_tunnels = excluded.max_concurrent_tunnels,
+			max_reserved_http = excluded.max_reserved_http,
 			max_reserved_tcp = excluded.max_reserved_tcp,
 			max_reserved_udp = excluded.max_reserved_udp,
 			udp_allowed = excluded.udp_allowed,
@@ -496,7 +497,7 @@ func (r *proxlaneRepo) SaveConfig(ctx context.Context, cfg *domain.ProxlaneConfi
 			sync_status = excluded.sync_status,
 			last_synced_at = excluded.last_synced_at,
 			updated_at = excluded.updated_at
-	`, cfg.AgentTokenEnc, cfg.TokenMasked, cfg.PlanName, cfg.MaxConcurrentTunnels, cfg.MaxReservedTCP, cfg.MaxReservedUDP,
+	`, cfg.AgentTokenEnc, cfg.TokenMasked, cfg.PlanName, cfg.MaxConcurrentTunnels, cfg.MaxReservedHTTP, cfg.MaxReservedTCP, cfg.MaxReservedUDP,
 		boolToInt(cfg.UDPAllowed), cfg.ExternalActiveTunnels, cfg.BandwidthUsedBytes, cfg.BandwidthLimitBytes,
 		cfg.SyncStatus, formatTimePtr(cfg.LastSyncedAt), formatTime(cfg.UpdatedAt))
 	return err
@@ -576,10 +577,12 @@ func (r *proxlaneRepo) GetReservedEndpointByID(ctx context.Context, id string) (
 func (r *proxlaneRepo) ListReservedEndpoints(ctx context.Context) ([]domain.ReservedEndpoint, error) {
 	rows, err := r.s.reader().QueryContext(ctx, `
 		SELECT e.id, e.remote_endpoint_id, e.protocol, e.subdomain, e.remote_port, e.public_host, e.notes, e.synced_at,
-		       sp.server_id, srv.name
+		       COALESCE(sp.server_id, CASE WHEN eat.id IS NOT NULL THEN '__external_api__' ELSE NULL END),
+		       COALESCE(srv.name, CASE WHEN eat.id IS NOT NULL THEN 'External Provisioning API' ELSE NULL END)
 		FROM proxlane_reserved_endpoints e
 		LEFT JOIN server_ports sp ON sp.reserved_endpoint_id = e.id
 		LEFT JOIN servers srv ON srv.id = sp.server_id
+		LEFT JOIN external_api_tunnel eat ON eat.reserved_endpoint_id = e.id
 		ORDER BY e.protocol ASC, e.remote_port ASC
 	`)
 	if err != nil {
@@ -616,9 +619,9 @@ func (r *proxlaneRepo) FindFirstFreeReservedEndpoint(ctx context.Context, protoc
 	return nil, domain.ErrNoRows
 }
 
-// CountActiveTunnelsInPanel counts enabled tunnel ports on servers that are active (starting/running) or being checked.
-func (r *proxlaneRepo) CountActiveTunnelsInPanel(ctx context.Context, excludeServerID string) (int, error) {
-	var n int
+// CountActiveTunnelsInPanel counts enabled tunnel ports on active servers PLUS the dedicated External API HTTP tunnel if enabled.
+func (r *proxlaneRepo) CountActiveTunnelsInPanel(ctx context.Context, excludeTargetID string) (int, error) {
+	var srvCount int
 	err := r.s.reader().QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM server_ports sp
@@ -627,19 +630,110 @@ func (r *proxlaneRepo) CountActiveTunnelsInPanel(ctx context.Context, excludeSer
 		  AND s.is_suspended = 0
 		  AND s.status IN ('installing', 'starting', 'running')
 		  AND s.id != ?
-	`, excludeServerID).Scan(&n)
-	return n, err
+	`, excludeTargetID).Scan(&srvCount)
+	if err != nil {
+		return 0, err
+	}
+	if excludeTargetID != "__external_api__" {
+		var extCount int
+		_ = r.s.reader().QueryRowContext(ctx, `SELECT COUNT(1) FROM external_api_tunnel WHERE id = 'default' AND enabled = 1`).Scan(&extCount)
+		srvCount += extCount
+	}
+	return srvCount, nil
 }
 
 func (r *proxlaneRepo) CountAssignedReservedByProtocol(ctx context.Context, protocol string) (int, error) {
-	var n int
-	err := r.s.reader().QueryRowContext(ctx, `
+	var n1, n2 int
+	_ = r.s.reader().QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM server_ports sp
 		INNER JOIN proxlane_reserved_endpoints e ON e.id = sp.reserved_endpoint_id
 		WHERE e.protocol = ?
-	`, protocol).Scan(&n)
-	return n, err
+	`, protocol).Scan(&n1)
+	_ = r.s.reader().QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM external_api_tunnel eat
+		INNER JOIN proxlane_reserved_endpoints e ON e.id = eat.reserved_endpoint_id
+		WHERE e.protocol = ?
+	`, protocol).Scan(&n2)
+	return n1 + n2, nil
+}
+
+func (r *proxlaneRepo) GetExternalAPITunnel(ctx context.Context) (*domain.ExternalAPITunnel, error) {
+	var t domain.ExternalAPITunnel
+	var enabledInt int
+	var resID sql.NullString
+	var updatedStr string
+	err := r.s.reader().QueryRowContext(ctx, `
+		SELECT id, enabled, assignment_mode, reserved_endpoint_id, tunnel_status, public_url,
+		       local_listen_addr, last_error_code, last_error_message, updated_at
+		FROM external_api_tunnel WHERE id = 'default'
+	`).Scan(&t.ID, &enabledInt, &t.AssignmentMode, &resID, &t.TunnelStatus, &t.PublicURL,
+		&t.LocalListenAddr, &t.LastErrorCode, &t.LastErrorMessage, &updatedStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &domain.ExternalAPITunnel{
+			ID:              "default",
+			Enabled:         false,
+			AssignmentMode:  "reserved",
+			TunnelStatus:    domain.TunnelStatusStopped,
+			LocalListenAddr: "127.0.0.1:8081",
+			UpdatedAt:       domain.NowUTC(),
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Enabled = intToBool(enabledInt)
+	t.ReservedEndpointID = nullToStrPtr(resID)
+	t.UpdatedAt = parseTime(updatedStr)
+	return &t, nil
+}
+
+func (r *proxlaneRepo) SaveExternalAPITunnel(ctx context.Context, t *domain.ExternalAPITunnel) error {
+	t.ID = "default"
+	t.UpdatedAt = domain.NowUTC()
+	if t.AssignmentMode == "" {
+		t.AssignmentMode = "dynamic"
+	}
+	if t.TunnelStatus == "" {
+		t.TunnelStatus = domain.TunnelStatusStopped
+	}
+	if t.LocalListenAddr == "" {
+		t.LocalListenAddr = "127.0.0.1:8081"
+	}
+	_, err := r.s.writer().ExecContext(ctx, `
+		INSERT INTO external_api_tunnel (
+			id, enabled, assignment_mode, reserved_endpoint_id, tunnel_status,
+			public_url, local_listen_addr, last_error_code, last_error_message, updated_at
+		) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			enabled = excluded.enabled,
+			assignment_mode = excluded.assignment_mode,
+			reserved_endpoint_id = excluded.reserved_endpoint_id,
+			tunnel_status = excluded.tunnel_status,
+			public_url = CASE WHEN excluded.enabled = 0 THEN '' ELSE external_api_tunnel.public_url END,
+			local_listen_addr = excluded.local_listen_addr,
+			updated_at = excluded.updated_at
+	`, boolToInt(t.Enabled), t.AssignmentMode, strPtrToNull(t.ReservedEndpointID), t.TunnelStatus,
+		t.PublicURL, t.LocalListenAddr, t.LastErrorCode, t.LastErrorMessage, formatTime(t.UpdatedAt))
+	if isUniqueConstraintErr(err) {
+		return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "指定された予約HTTPエンドポイントは既に使用中です。", nil)
+	}
+	return err
+}
+
+func (r *proxlaneRepo) UpdateExternalAPITunnelRuntime(ctx context.Context, status, publicURL, errCode, errMsg string) error {
+	now := formatTime(domain.NowUTC())
+	_, err := r.s.writer().ExecContext(ctx, `
+		UPDATE external_api_tunnel
+		SET tunnel_status = ?,
+		    public_url = CASE WHEN ? != '' THEN ? WHEN ? = 'stopped' THEN '' ELSE public_url END,
+		    last_error_code = ?,
+		    last_error_message = ?,
+		    updated_at = ?
+		WHERE id = 'default'
+	`, status, publicURL, publicURL, status, errCode, errMsg, now)
+	return err
 }
 
 // --- TemplateRepository ---

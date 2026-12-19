@@ -23,6 +23,7 @@ type OverviewResponse struct {
 	} `json:"account"`
 	Limits struct {
 		ConcurrentTunnels   int   `json:"concurrent_tunnels"`
+		ReservedHTTP        int   `json:"reserved_http"`
 		ReservedTCP         int   `json:"reserved_tcp"`
 		ReservedUDP         int   `json:"reserved_udp"`
 		UDPAllowed          bool  `json:"udp_allowed"`

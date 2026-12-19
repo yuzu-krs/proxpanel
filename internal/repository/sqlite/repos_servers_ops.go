@@ -113,11 +113,11 @@ func (r *serverRepo) createInTx(ctx context.Context, s *domain.Server, ports []d
 		_, err := r.s.writer().ExecContext(ctx, `
 			INSERT INTO server_ports (
 				id, server_id, port_key, name, protocol, container_port, is_primary,
-				tunnel_enabled, assignment_mode, reserved_endpoint_id, tunnel_status,
+				tunnel_enabled, assignment_mode, reserved_endpoint_id, expires_in, tunnel_status,
 				public_address, last_error_code, last_error_message, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`, p.ID, p.ServerID, p.PortKey, p.Name, p.Protocol, p.ContainerPort, boolToInt(p.IsPrimary),
-			boolToInt(p.TunnelEnabled), p.AssignmentMode, strPtrToNull(p.ReservedEndpointID), p.TunnelStatus,
+			boolToInt(p.TunnelEnabled), p.AssignmentMode, strPtrToNull(p.ReservedEndpointID), p.ExpiresIn, p.TunnelStatus,
 			p.PublicAddress, p.LastErrorCode, p.LastErrorMessage, formatTime(p.UpdatedAt))
 		if isUniqueConstraintErr(err) {
 			return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "指定された予約固定エンドポイントは既に別サーバーに割り当てられています。", nil)
@@ -276,7 +276,7 @@ func scanPort(scanner interface{ Scan(dest ...any) error }) (*domain.ServerPort,
 	var updatedStr string
 	err := scanner.Scan(
 		&p.ID, &p.ServerID, &p.PortKey, &p.Name, &p.Protocol, &p.ContainerPort,
-		&primInt, &enabledInt, &p.AssignmentMode, &resID, &p.TunnelStatus,
+		&primInt, &enabledInt, &p.AssignmentMode, &resID, &p.ExpiresIn, &p.TunnelStatus,
 		&p.PublicAddress, &p.LastErrorCode, &p.LastErrorMessage, &updatedStr,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -292,7 +292,7 @@ func scanPort(scanner interface{ Scan(dest ...any) error }) (*domain.ServerPort,
 	return &p, nil
 }
 
-const portSelectCols = `id, server_id, port_key, name, protocol, container_port, is_primary, tunnel_enabled, assignment_mode, reserved_endpoint_id, tunnel_status, public_address, last_error_code, last_error_message, updated_at`
+const portSelectCols = `id, server_id, port_key, name, protocol, container_port, is_primary, tunnel_enabled, assignment_mode, reserved_endpoint_id, expires_in, tunnel_status, public_address, last_error_code, last_error_message, updated_at`
 
 func (r *serverRepo) GetPortByID(ctx context.Context, portID string) (*domain.ServerPort, error) {
 	return scanPort(r.s.reader().QueryRowContext(ctx, `SELECT `+portSelectCols+` FROM server_ports WHERE id = ?`, portID))
@@ -319,9 +319,9 @@ func (r *serverRepo) UpdatePortTunnelConfig(ctx context.Context, p *domain.Serve
 	p.UpdatedAt = domain.NowUTC()
 	_, err := r.s.writer().ExecContext(ctx, `
 		UPDATE server_ports
-		SET tunnel_enabled = ?, assignment_mode = ?, reserved_endpoint_id = ?, updated_at = ?
+		SET tunnel_enabled = ?, assignment_mode = ?, reserved_endpoint_id = ?, expires_in = ?, updated_at = ?
 		WHERE id = ?
-	`, boolToInt(p.TunnelEnabled), p.AssignmentMode, strPtrToNull(p.ReservedEndpointID), formatTime(p.UpdatedAt), p.ID)
+	`, boolToInt(p.TunnelEnabled), p.AssignmentMode, strPtrToNull(p.ReservedEndpointID), p.ExpiresIn, formatTime(p.UpdatedAt), p.ID)
 	if isUniqueConstraintErr(err) {
 		return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "指定された予約固定エンドポイントは既に別サーバーに割り当てられています。", nil)
 	}

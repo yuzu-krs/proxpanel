@@ -15,6 +15,7 @@ type TunnelPortSpec struct {
 	Enabled       bool   `json:"enabled"`
 	Subdomain     string `json:"subdomain,omitempty"`
 	RemotePort    int    `json:"remote_port,omitempty"`
+	ExpiresIn     string `json:"expires_in,omitempty"`
 }
 
 type DeployRequest struct {

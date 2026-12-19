@@ -271,6 +271,7 @@ func (c *Container) buildTunnelSpecs(ctx context.Context, ports []domain.ServerP
 			Protocol:      p.Protocol,
 			ContainerPort: p.ContainerPort,
 			Enabled:       p.TunnelEnabled,
+			ExpiresIn:     p.ExpiresIn,
 		}
 		if p.TunnelEnabled && p.AssignmentMode == "reserved" && p.ReservedEndpointID != nil {
 			ep, err := c.Store.Proxlane().GetReservedEndpointByID(ctx, *p.ReservedEndpointID)
@@ -314,6 +315,7 @@ type UpdatePortTunnelInput struct {
 	TunnelEnabled      bool    `json:"tunnel_enabled"`
 	AssignmentMode     string  `json:"assignment_mode"` // dynamic | reserved
 	ReservedEndpointID *string `json:"reserved_endpoint_id,omitempty"`
+	ExpiresIn          *string `json:"expires_in,omitempty"`
 }
 
 func (c *Container) UpdateServerPortTunnel(ctx context.Context, serverID, portID string, in UpdatePortTunnelInput) (*domain.Server, error) {
@@ -331,6 +333,9 @@ func (c *Container) UpdateServerPortTunnel(ctx context.Context, serverID, portID
 			return domain.ErrNotFound("サーバーポート")
 		}
 		port.TunnelEnabled = in.TunnelEnabled
+		if in.ExpiresIn != nil {
+			port.ExpiresIn = strings.TrimSpace(*in.ExpiresIn)
+		}
 		if in.AssignmentMode == "reserved" {
 			port.AssignmentMode = "reserved"
 			if in.ReservedEndpointID == nil || *in.ReservedEndpointID == "" {

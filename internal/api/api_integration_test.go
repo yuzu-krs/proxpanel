@@ -236,4 +236,42 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 	if capData.Proxlane.ConcurrentTunnels.Used != 0 || capData.Proxlane.ConcurrentTunnels.Available != 3 {
 		t.Fatalf("expected 0 used tunnels after suspend, got %+v", capData.Proxlane.ConcurrentTunnels)
 	}
+
+	// Step E: Verify Isolated External-Only Router blocks Web UI / Admin Login while serving /api/external/v1
+	isolatedSrv := httptest.NewServer(api.NewExternalOnlyRouter(svcContainer))
+	defer isolatedSrv.Close()
+
+	blockedUI, err := http.Get(isolatedSrv.URL + "/api/v1/setup/status")
+	if err != nil || blockedUI.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on isolated external listener for /api/v1/*, got %v", blockedUI.StatusCode)
+	}
+	_ = blockedUI.Body.Close()
+
+	extHealth, err := http.Get(isolatedSrv.URL + "/api/external/v1/health")
+	if err != nil || extHealth.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on isolated /api/external/v1/health, got %v", extHealth.StatusCode)
+	}
+	_ = extHealth.Body.Close()
+
+	// Step F: Enable Proxlane HTTP Tunnel for External API & run Proxlane Doctor
+	extTunReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"assignment_mode":"reserved"}`)))
+	extTunReq.Header.Set("Content-Type", "application/json")
+	for _, ck := range cookies {
+		extTunReq.AddCookie(ck)
+	}
+	extTunResp, err := http.DefaultClient.Do(extTunReq)
+	if err != nil || extTunResp.StatusCode != http.StatusOK {
+		t.Fatalf("enable external api tunnel failed: status=%v err=%v", extTunResp.StatusCode, err)
+	}
+	_ = extTunResp.Body.Close()
+
+	docReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/admin/proxlane/doctor", nil)
+	for _, ck := range cookies {
+		docReq.AddCookie(ck)
+	}
+	docResp, err := http.DefaultClient.Do(docReq)
+	if err != nil || docResp.StatusCode != http.StatusOK {
+		t.Fatalf("proxlane doctor failed: status=%v err=%v", docResp.StatusCode, err)
+	}
+	_ = docResp.Body.Close()
 }

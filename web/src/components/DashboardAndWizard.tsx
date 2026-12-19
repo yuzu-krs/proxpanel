@@ -188,8 +188,9 @@ export function DashboardView({
                 <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
                   {t.reservedSlots}
                 </Text>
-                <Text className="mono-num" fw={600} size="sm" mt={4}>
-                  TCP {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
+                <Text className="mono-num" fw={600} size="xs" mt={6}>
+                  HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
+                  {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
                   {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
                 </Text>
               </Box>

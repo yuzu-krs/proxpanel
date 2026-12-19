@@ -76,8 +76,12 @@ type ProxlaneRepository interface {
 	GetReservedEndpointByID(ctx context.Context, id string) (*domain.ReservedEndpoint, error)
 	ListReservedEndpoints(ctx context.Context) ([]domain.ReservedEndpoint, error)
 	FindFirstFreeReservedEndpoint(ctx context.Context, protocol string) (*domain.ReservedEndpoint, error)
-	CountActiveTunnelsInPanel(ctx context.Context, excludeServerID string) (int, error)
+	CountActiveTunnelsInPanel(ctx context.Context, excludeTargetID string) (int, error)
 	CountAssignedReservedByProtocol(ctx context.Context, protocol string) (int, error)
+
+	GetExternalAPITunnel(ctx context.Context) (*domain.ExternalAPITunnel, error)
+	SaveExternalAPITunnel(ctx context.Context, t *domain.ExternalAPITunnel) error
+	UpdateExternalAPITunnelRuntime(ctx context.Context, status, publicURL, errCode, errMsg string) error
 }
 
 type TemplateRepository interface {

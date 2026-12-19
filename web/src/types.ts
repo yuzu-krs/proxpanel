@@ -14,7 +14,7 @@ export interface User {
 export interface ReservedEndpoint {
   id: string;
   remote_endpoint_id: string;
-  protocol: 'tcp' | 'udp';
+  protocol: 'http' | 'tcp' | 'udp';
   subdomain: string;
   remote_port: number;
   public_host: string;
@@ -22,6 +22,48 @@ export interface ReservedEndpoint {
   assigned_server_id?: string;
   assigned_server_name?: string;
   synced_at: string;
+}
+
+export interface ExternalAPITunnel {
+  id: string;
+  enabled: boolean;
+  assignment_mode: 'dynamic' | 'reserved';
+  reserved_endpoint_id?: string;
+  tunnel_status: 'stopped' | 'starting' | 'connected' | 'reconnecting' | 'error';
+  public_url: string;
+  local_listen_addr: string;
+  last_error_code?: string;
+  last_error_message?: string;
+}
+
+export interface ActiveTunnelSession {
+  kind: 'game_server' | 'external_api';
+  target_id: string;
+  target_name: string;
+  port_key: string;
+  protocol: string;
+  local_target: string;
+  mode: string;
+  expires_in?: string;
+  status: string;
+  public_address: string;
+  error_message?: string;
+}
+
+export interface ProxlaneDoctorReport {
+  checked_at: string;
+  cli_detected: boolean;
+  cli_version: string;
+  token_configured: boolean;
+  api_reachable: boolean;
+  api_latency_ms: number;
+  plan_name: string;
+  quota_healthy: boolean;
+  bandwidth_healthy: boolean;
+  external_api_listen: string;
+  external_api_tunnel_status: string;
+  summary_status: 'healthy' | 'warning' | 'error';
+  checks: { name: string; status: 'pass' | 'warn' | 'fail'; detail: string }[];
 }
 
 export interface ProxlaneOverview {
@@ -34,6 +76,8 @@ export interface ProxlaneOverview {
   used_tunnels_total: number;
   max_tunnels: number;
   available_tunnels: number;
+  assigned_reserved_http: number;
+  max_reserved_http: number;
   assigned_reserved_tcp: number;
   max_reserved_tcp: number;
   assigned_reserved_udp: number;
@@ -44,6 +88,8 @@ export interface ProxlaneOverview {
   mock_mode: boolean;
   last_synced_at?: string;
   reserved_endpoints?: ReservedEndpoint[];
+  external_api_tunnel?: ExternalAPITunnel;
+  active_sessions?: ActiveTunnelSession[];
 }
 
 export interface TemplateVariable {
@@ -109,6 +155,7 @@ export interface ServerPort {
   tunnel_enabled: boolean;
   assignment_mode: 'dynamic' | 'reserved';
   reserved_endpoint_id?: string;
+  expires_in?: string;
   tunnel_status: 'stopped' | 'starting' | 'connected' | 'reconnecting' | 'error';
   public_address: string;
   last_error_code?: string;

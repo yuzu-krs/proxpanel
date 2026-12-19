@@ -23,6 +23,7 @@ type TunnelEntry struct {
 	Local      string `yaml:"local"`
 	Subdomain  string `yaml:"subdomain,omitempty"`
 	RemotePort int    `yaml:"remote-port,omitempty"`
+	ExpiresIn  string `yaml:"expires-in,omitempty"`
 }
 
 // RenderYAML generates a clean per-server proxlane.yml document.
@@ -42,6 +43,7 @@ type JSONLEvent struct {
 	Protocol   string `json:"protocol,omitempty"`
 	PublicHost string `json:"public_host,omitempty"`
 	PublicPort int    `json:"public_port,omitempty"`
+	PublicURL  string `json:"public_url,omitempty"`
 	Reserved   bool   `json:"reserved,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Code       string `json:"code,omitempty"`
@@ -86,10 +88,12 @@ func (m *MockServer) ensureSeededLocked(token, plan string) []RemoteEndpoint {
 	switch plan {
 	case "plus":
 		seeded = []RemoteEndpoint{
+			{ID: "ep_plus_http_1", Protocol: "http", Subdomain: "panel-ext-api", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com"},
 			{ID: "ep_plus_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby", RemotePort: 12001, PublicHost: "mc-lobby.proxlane.com"},
 		}
 	case "pro":
 		seeded = []RemoteEndpoint{
+			{ID: "ep_pro_http_1", Protocol: "http", Subdomain: "panel-ext-api", RemotePort: 443, PublicHost: "panel-ext-api.proxlane.com"},
 			{ID: "ep_pro_tcp_1", Protocol: "tcp", Subdomain: "mc-lobby", RemotePort: 12001, PublicHost: "mc-lobby.proxlane.com"},
 			{ID: "ep_pro_tcp_2", Protocol: "tcp", Subdomain: "mc-survival", RemotePort: 12002, PublicHost: "mc-survival.proxlane.com"},
 			{ID: "ep_pro_udp_1", Protocol: "udp", Subdomain: "mc-voice", RemotePort: 22001, PublicHost: "mc-voice.proxlane.com"},
@@ -141,6 +145,7 @@ func (m *MockServer) handleOverview(w http.ResponseWriter, r *http.Request) {
 		resp.Usage.BandwidthUsedBytes = 512 * 1024 * 1024
 	case "plus":
 		resp.Limits.ConcurrentTunnels = 3
+		resp.Limits.ReservedHTTP = 1
 		resp.Limits.ReservedTCP = 1
 		resp.Limits.ReservedUDP = 1
 		resp.Limits.UDPAllowed = true
@@ -148,6 +153,7 @@ func (m *MockServer) handleOverview(w http.ResponseWriter, r *http.Request) {
 		resp.Usage.BandwidthUsedBytes = 14 * 1024 * 1024 * 1024
 	default:
 		resp.Limits.ConcurrentTunnels = 10
+		resp.Limits.ReservedHTTP = 5
 		resp.Limits.ReservedTCP = 5
 		resp.Limits.ReservedUDP = 5
 		resp.Limits.UDPAllowed = true
@@ -205,12 +211,15 @@ func (m *MockServer) handleEndpoints(w http.ResponseWriter, r *http.Request) {
 
 	m.nextPort++
 	port := m.nextPort
+	if req.Protocol == "http" {
+		port = 443
+	}
 	sub := strings.TrimSpace(req.Subdomain)
 	if sub == "" {
-		sub = fmt.Sprintf("srv-%d", port)
+		sub = fmt.Sprintf("srv-%d", m.nextPort)
 	}
 	ep := RemoteEndpoint{
-		ID:         fmt.Sprintf("ep_%s_%d", req.Protocol, port),
+		ID:         fmt.Sprintf("ep_%s_%d", req.Protocol, m.nextPort),
 		Protocol:   req.Protocol,
 		Subdomain:  sub,
 		RemotePort: port,
@@ -291,8 +300,12 @@ func RunMockCLI(ctx context.Context, configPath string) error {
 			host = fmt.Sprintf("play-%04x.proxlane.com", h.Sum32()&0xffff)
 		}
 		port := entry.RemotePort
-		reserved := port > 0
-		if port == 0 {
+		reserved := port > 0 || (entry.Protocol == "http" && entry.Subdomain != "")
+		pubURL := ""
+		if entry.Protocol == "http" {
+			port = 443
+			pubURL = "https://" + host
+		} else if port == 0 {
 			h := fnv.New32a()
 			_, _ = h.Write([]byte(name + ":" + entry.Local))
 			port = 30000 + int(h.Sum32()%20000)
@@ -304,6 +317,7 @@ func RunMockCLI(ctx context.Context, configPath string) error {
 			Protocol:   entry.Protocol,
 			PublicHost: host,
 			PublicPort: port,
+			PublicURL:  pubURL,
 			Reserved:   reserved,
 		})
 		fmt.Println(string(ev))

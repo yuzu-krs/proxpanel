@@ -21,7 +21,7 @@ func TestMockServerAndClientOverviewAndYAML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get overview: %v", err)
 	}
-	if ov.Account.Plan != "plus" || ov.Limits.ConcurrentTunnels != 3 || len(ov.ReservedEndpoints) != 1 {
+	if ov.Account.Plan != "plus" || ov.Limits.ConcurrentTunnels != 3 || ov.Limits.ReservedHTTP != 1 || len(ov.ReservedEndpoints) != 2 {
 		t.Fatalf("unexpected overview: %+v", ov)
 	}
 
@@ -37,13 +37,14 @@ func TestMockServerAndClientOverviewAndYAML(t *testing.T) {
 				Local:      "172.30.0.11:25565",
 				Subdomain:  "mc-lobby",
 				RemotePort: 12001,
+				ExpiresIn:  "3h",
 			},
 		},
 	})
 	if err != nil {
 		t.Fatalf("render yaml: %v", err)
 	}
-	if !strings.Contains(string(yml), "172.30.0.11:25565") || !strings.Contains(string(yml), "remote-port: 12001") {
+	if !strings.Contains(string(yml), "172.30.0.11:25565") || !strings.Contains(string(yml), "remote-port: 12001") || !strings.Contains(string(yml), "expires-in: 3h") {
 		t.Fatalf("unexpected rendered yaml:\n%s", string(yml))
 	}
 }

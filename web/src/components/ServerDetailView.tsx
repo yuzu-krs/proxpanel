@@ -231,7 +231,8 @@ export function ServerDetailView({
     portId: string,
     enabled: boolean,
     mode: 'dynamic' | 'reserved',
-    resId?: string
+    resId?: string,
+    expiresIn?: string
   ) => {
     try {
       const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}/ports/${portId}/tunnel`, {
@@ -240,6 +241,7 @@ export function ServerDetailView({
           tunnel_enabled: enabled,
           assignment_mode: mode,
           reserved_endpoint_id: mode === 'reserved' ? resId : undefined,
+          expires_in: expiresIn,
         }),
       });
       setSrv(updated);
@@ -930,102 +932,135 @@ export function ServerDetailView({
         {/* Tab 4: Proxlane Tunnel Matrix */}
         <Tabs.Panel value="tunnel" pt="md">
           <Paper p={0}>
-            <Table>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>PORT NAME</Table.Th>
-                  <Table.Th w={120}>CONTAINER</Table.Th>
-                  <Table.Th>PUBLIC ADDRESS</Table.Th>
-                  <Table.Th w={160}>MODE</Table.Th>
-                  <Table.Th w={220}>RESERVED ENDPOINT</Table.Th>
-                  <Table.Th ta="right" w={100}>
-                    PUBLISH
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {srv.ports.map((p) => {
-                  const matchingEps = (proxlane?.reserved_endpoints || []).filter(
-                    (ep) =>
-                      ep.protocol === p.protocol &&
-                      (!ep.assigned_server_id || ep.assigned_server_id === srv.id)
-                  );
-                  return (
-                    <Table.Tr key={p.id}>
-                      <Table.Td>
-                        <Text size="xs" fw={600}>
-                          {p.name}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Code className="mono-num">
-                          {p.protocol.toUpperCase()}:{p.container_port}
-                        </Code>
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap={6}>
-                          <Text size="xs" className="mono-num">
-                            {p.public_address || '-'}
+            <Table.ScrollContainer minWidth={780}>
+              <Table>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>PORT NAME</Table.Th>
+                    <Table.Th w={110}>CONTAINER</Table.Th>
+                    <Table.Th>PUBLIC ADDRESS</Table.Th>
+                    <Table.Th w={135}>MODE</Table.Th>
+                    <Table.Th w={200}>RESERVED ENDPOINT</Table.Th>
+                    <Table.Th w={140}>EXPIRY (期限)</Table.Th>
+                    <Table.Th ta="right" w={90}>
+                      PUBLISH
+                    </Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {srv.ports.map((p) => {
+                    const matchingEps = (proxlane?.reserved_endpoints || []).filter(
+                      (ep) =>
+                        ep.protocol === p.protocol &&
+                        (!ep.assigned_server_id || ep.assigned_server_id === srv.id)
+                    );
+                    return (
+                      <Table.Tr key={p.id}>
+                        <Table.Td>
+                          <Text size="xs" fw={600}>
+                            {p.name}
                           </Text>
-                          <TunnelStatusTag status={p.tunnel_status} />
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Select
-                          value={p.assignment_mode}
-                          onChange={(v) =>
-                            v &&
-                            updatePortTunnel(
-                              p.id,
-                              p.tunnel_enabled,
-                              v as 'dynamic' | 'reserved',
-                              p.reserved_endpoint_id
-                            )
-                          }
-                          data={[
-                            { value: 'dynamic', label: 'Dynamic' },
-                            { value: 'reserved', label: 'Reserved' },
-                          ]}
-                        />
-                      </Table.Td>
-                      <Table.Td>
-                        {p.assignment_mode === 'reserved' ? (
+                        </Table.Td>
+                        <Table.Td>
+                          <Code className="mono-num">
+                            {p.protocol.toUpperCase()}:{p.container_port}
+                          </Code>
+                        </Table.Td>
+                        <Table.Td>
+                          <Group gap={6} wrap="nowrap">
+                            <Text size="xs" className="mono-num">
+                              {p.public_address || '-'}
+                            </Text>
+                            <TunnelStatusTag status={p.tunnel_status} />
+                          </Group>
+                        </Table.Td>
+                        <Table.Td>
                           <Select
-                            placeholder="自動割当"
-                            value={p.reserved_endpoint_id || ''}
+                            value={p.assignment_mode}
                             onChange={(v) =>
-                              updatePortTunnel(p.id, p.tunnel_enabled, 'reserved', v || undefined)
+                              v &&
+                              updatePortTunnel(
+                                p.id,
+                                p.tunnel_enabled,
+                                v as 'dynamic' | 'reserved',
+                                p.reserved_endpoint_id,
+                                p.expires_in
+                              )
                             }
-                            data={matchingEps.map((ep) => ({
-                              value: ep.id,
-                              label: `${ep.public_host}:${ep.remote_port}`,
-                            }))}
+                            data={[
+                              { value: 'dynamic', label: 'Dynamic' },
+                              { value: 'reserved', label: 'Reserved' },
+                            ]}
                           />
-                        ) : (
-                          <Text size="xs" c="dimmed">
-                            Random Ephemeral
-                          </Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td ta="right">
-                        <Switch
-                          size="xs"
-                          checked={p.tunnel_enabled}
-                          onChange={(ev) =>
-                            updatePortTunnel(
-                              p.id,
-                              ev.currentTarget.checked,
-                              p.assignment_mode,
-                              p.reserved_endpoint_id
-                            )
-                          }
-                        />
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
+                        </Table.Td>
+                        <Table.Td>
+                          {p.assignment_mode === 'reserved' ? (
+                            <Select
+                              placeholder="自動割当"
+                              value={p.reserved_endpoint_id || ''}
+                              onChange={(v) =>
+                                updatePortTunnel(
+                                  p.id,
+                                  p.tunnel_enabled,
+                                  'reserved',
+                                  v || undefined,
+                                  p.expires_in
+                                )
+                              }
+                              data={matchingEps.map((ep) => ({
+                                value: ep.id,
+                                label: `${ep.public_host}:${ep.remote_port}`,
+                              }))}
+                            />
+                          ) : (
+                            <Text size="xs" c="dimmed">
+                              Random Ephemeral
+                            </Text>
+                          )}
+                        </Table.Td>
+                        <Table.Td>
+                          <Select
+                            value={p.expires_in || ''}
+                            onChange={(v) =>
+                              updatePortTunnel(
+                                p.id,
+                                p.tunnel_enabled,
+                                p.assignment_mode,
+                                p.reserved_endpoint_id,
+                                v || ''
+                              )
+                            }
+                            data={[
+                              { value: '', label: '無期限' },
+                              { value: '1h', label: '1時間 (1h)' },
+                              { value: '3h', label: '3時間 (3h)' },
+                              { value: '6h', label: '6時間 (6h)' },
+                              { value: '24h', label: '24時間 (24h)' },
+                              { value: '7d', label: '7日間 (7d)' },
+                            ]}
+                          />
+                        </Table.Td>
+                        <Table.Td ta="right">
+                          <Switch
+                            size="xs"
+                            checked={p.tunnel_enabled}
+                            onChange={(ev) =>
+                              updatePortTunnel(
+                                p.id,
+                                ev.currentTarget.checked,
+                                p.assignment_mode,
+                                p.reserved_endpoint_id,
+                                p.expires_in
+                              )
+                            }
+                          />
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
           </Paper>
         </Tabs.Panel>
 

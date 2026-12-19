@@ -140,6 +140,7 @@ type ProxlaneConfig struct {
 	TokenMasked           string     `json:"token_masked"`
 	PlanName              string     `json:"plan_name"`
 	MaxConcurrentTunnels  int        `json:"max_concurrent_tunnels"`
+	MaxReservedHTTP       int        `json:"max_reserved_http"`
 	MaxReservedTCP        int        `json:"max_reserved_tcp"`
 	MaxReservedUDP        int        `json:"max_reserved_udp"`
 	UDPAllowed            bool       `json:"udp_allowed"`
@@ -154,7 +155,7 @@ type ProxlaneConfig struct {
 type ReservedEndpoint struct {
 	ID               string    `json:"id"`
 	RemoteEndpointID string    `json:"remote_endpoint_id"`
-	Protocol         string    `json:"protocol"` // tcp | udp
+	Protocol         string    `json:"protocol"` // http | tcp | udp
 	Subdomain        string    `json:"subdomain"`
 	RemotePort       int       `json:"remote_port"`
 	PublicHost       string    `json:"public_host"`
@@ -164,26 +165,79 @@ type ReservedEndpoint struct {
 	SyncedAt         time.Time `json:"synced_at"`
 }
 
+type ExternalAPITunnel struct {
+	ID                 string    `json:"id"`
+	Enabled            bool      `json:"enabled"`
+	AssignmentMode     string    `json:"assignment_mode"` // dynamic | reserved
+	ReservedEndpointID *string   `json:"reserved_endpoint_id,omitempty"`
+	TunnelStatus       string    `json:"tunnel_status"`
+	PublicURL          string    `json:"public_url"`
+	LocalListenAddr    string    `json:"local_listen_addr"`
+	LastErrorCode      string    `json:"last_error_code,omitempty"`
+	LastErrorMessage   string    `json:"last_error_message,omitempty"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+type ActiveTunnelSession struct {
+	Kind          string `json:"kind"` // game_server | external_api
+	TargetID      string `json:"target_id"`
+	TargetName    string `json:"target_name"`
+	PortKey       string `json:"port_key"`
+	Protocol      string `json:"protocol"`
+	LocalTarget   string `json:"local_target"`
+	Mode          string `json:"mode"`
+	ExpiresIn     string `json:"expires_in,omitempty"`
+	Status        string `json:"status"`
+	PublicAddress string `json:"public_address"`
+	ErrorMessage  string `json:"error_message,omitempty"`
+}
+
+type ProxlaneDoctorCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // pass | warn | fail
+	Detail string `json:"detail"`
+}
+
+type ProxlaneDoctorReport struct {
+	CheckedAt          time.Time             `json:"checked_at"`
+	CLIDetected        bool                  `json:"cli_detected"`
+	CLIVersion         string                `json:"cli_version"`
+	TokenConfigured    bool                  `json:"token_configured"`
+	APIReachable       bool                  `json:"api_reachable"`
+	APILatencyMs       int64                 `json:"api_latency_ms"`
+	PlanName           string                `json:"plan_name"`
+	QuotaHealthy       bool                  `json:"quota_healthy"`
+	BandwidthHealthy   bool                  `json:"bandwidth_healthy"`
+	ExternalAPIListen  string                `json:"external_api_listen"`
+	ExternalAPITunnel  string                `json:"external_api_tunnel_status"`
+	SummaryStatus      string                `json:"summary_status"` // healthy | warning | error
+	Checks             []ProxlaneDoctorCheck `json:"checks"`
+}
+
 type ProxlaneOverview struct {
-	Configured         bool               `json:"configured"`
-	TokenMasked        string             `json:"token_masked,omitempty"`
-	PlanName           string             `json:"plan_name"`
-	SyncStatus         string             `json:"sync_status"`
-	UDPAllowed         bool               `json:"udp_allowed"`
-	UsedTunnelsPanel   int                `json:"used_tunnels_panel"`
-	UsedTunnelsTotal   int                `json:"used_tunnels_total"`
-	MaxTunnels         int                `json:"max_tunnels"`
-	AvailableTunnels   int                `json:"available_tunnels"`
-	AssignedReservedTCP int               `json:"assigned_reserved_tcp"`
-	MaxReservedTCP     int                `json:"max_reserved_tcp"`
-	AssignedReservedUDP int               `json:"assigned_reserved_udp"`
-	MaxReservedUDP     int                `json:"max_reserved_udp"`
-	BandwidthUsedBytes int64              `json:"bandwidth_used_bytes"`
-	BandwidthLimitBytes int64             `json:"bandwidth_limit_bytes"`
-	CLIVersion         string             `json:"cli_version"`
-	MockMode           bool               `json:"mock_mode"`
-	LastSyncedAt       *time.Time         `json:"last_synced_at,omitempty"`
-	ReservedEndpoints  []ReservedEndpoint `json:"reserved_endpoints,omitempty"`
+	Configured           bool                  `json:"configured"`
+	TokenMasked          string                `json:"token_masked,omitempty"`
+	PlanName             string                `json:"plan_name"`
+	SyncStatus           string                `json:"sync_status"`
+	UDPAllowed           bool                  `json:"udp_allowed"`
+	UsedTunnelsPanel     int                   `json:"used_tunnels_panel"`
+	UsedTunnelsTotal     int                   `json:"used_tunnels_total"`
+	MaxTunnels           int                   `json:"max_tunnels"`
+	AvailableTunnels     int                   `json:"available_tunnels"`
+	AssignedReservedHTTP int                   `json:"assigned_reserved_http"`
+	MaxReservedHTTP      int                   `json:"max_reserved_http"`
+	AssignedReservedTCP  int                   `json:"assigned_reserved_tcp"`
+	MaxReservedTCP       int                   `json:"max_reserved_tcp"`
+	AssignedReservedUDP  int                   `json:"assigned_reserved_udp"`
+	MaxReservedUDP       int                   `json:"max_reserved_udp"`
+	BandwidthUsedBytes   int64                 `json:"bandwidth_used_bytes"`
+	BandwidthLimitBytes  int64                 `json:"bandwidth_limit_bytes"`
+	CLIVersion           string                `json:"cli_version"`
+	MockMode             bool                  `json:"mock_mode"`
+	LastSyncedAt         *time.Time            `json:"last_synced_at,omitempty"`
+	ReservedEndpoints    []ReservedEndpoint    `json:"reserved_endpoints,omitempty"`
+	ExternalAPITunnel    *ExternalAPITunnel    `json:"external_api_tunnel,omitempty"`
+	ActiveSessions       []ActiveTunnelSession `json:"active_sessions,omitempty"`
 }
 
 type GameTemplate struct {
@@ -265,6 +319,7 @@ type ServerPort struct {
 	TunnelEnabled      bool      `json:"tunnel_enabled"`
 	AssignmentMode     string    `json:"assignment_mode"` // dynamic | reserved
 	ReservedEndpointID *string   `json:"reserved_endpoint_id,omitempty"`
+	ExpiresIn          string    `json:"expires_in,omitempty"`
 	TunnelStatus       string    `json:"tunnel_status"`
 	PublicAddress      string    `json:"public_address"`
 	LastErrorCode      string    `json:"last_error_code,omitempty"`

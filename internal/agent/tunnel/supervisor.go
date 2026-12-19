@@ -84,6 +84,7 @@ func (s *Supervisor) Sync(serverID, containerIP, agentToken string, specs []node
 			Local:      fmt.Sprintf("%s:%d", containerIP, sp.ContainerPort),
 			Subdomain:  sp.Subdomain,
 			RemotePort: sp.RemotePort,
+			ExpiresIn:  sp.ExpiresIn,
 		}
 		if s.onStatus != nil {
 			s.onStatus(serverID, sp.PortKey, domain.TunnelStatusStarting, "", "", "")
@@ -213,6 +214,13 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 			switch ev.Event {
 			case "tunnel_ready":
 				addr := fmt.Sprintf("%s:%d", ev.PublicHost, ev.PublicPort)
+				if ev.Protocol == "http" {
+					if ev.PublicURL != "" {
+						addr = ev.PublicURL
+					} else {
+						addr = "https://" + ev.PublicHost
+					}
+				}
 				portKey := ev.Tunnel
 				if portKey == "" && len(specs) > 0 {
 					portKey = specs[0].PortKey

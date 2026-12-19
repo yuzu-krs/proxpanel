@@ -205,6 +205,38 @@ func (s *Server) handleSyncProxlane(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ov)
 }
 
+func (s *Server) handleRunProxlaneDoctor(w http.ResponseWriter, r *http.Request) {
+	rep, err := s.svc.RunProxlaneDoctor(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleUpdateExternalAPITunnel(w http.ResponseWriter, r *http.Request) {
+	var in service.UpdateExternalAPITunnelInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	tun, err := s.svc.UpdateExternalAPITunnel(r.Context(), in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	u := currentUser(r)
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, nil, "proxlane.external_api_tunnel", "proxlane", "external_api", clientIP(r), map[string]any{
+		"enabled": in.Enabled,
+		"mode":    in.AssignmentMode,
+	})
+	ov, _ := s.svc.GetProxlaneOverview(r.Context(), true)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"external_api_tunnel": tun,
+		"overview":            ov,
+	})
+}
+
 func (s *Server) handleReserveProxlaneEndpoint(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Protocol  string `json:"protocol"`

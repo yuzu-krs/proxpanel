@@ -13,27 +13,31 @@ import {
   Paper,
   PasswordInput,
   Progress,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Table,
   Text,
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Check, Copy, FileCode, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Check, Copy, FileCode, Globe, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
   ExternalAPIKey,
   GameTemplate,
   NodeInfo,
+  ProxlaneDoctorReport,
   ProxlaneOverview,
   User,
   WebhookDelivery,
   WebhookEndpoint,
 } from '../types';
 import { formatBytes, formatDateTime } from '../i18n';
+import { TunnelStatusTag } from './DashboardAndWizard';
 
 // --- 1. Proxlane Admin Console ---
 
@@ -47,9 +51,11 @@ export function ProxlaneAdminView({
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const [tokenInput, setTokenInput] = useState('');
-  const [resProto, setResProto] = useState<'tcp' | 'udp'>('tcp');
+  const [resProto, setResProto] = useState<'http' | 'tcp' | 'udp'>('tcp');
   const [resSub, setResSub] = useState('');
   const [loading, setLoading] = useState(false);
+  const [doctor, setDoctor] = useState<ProxlaneDoctorReport | null>(null);
+  const [runningDoctor, setRunningDoctor] = useState(false);
 
   const saveToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,14 +83,92 @@ export function ProxlaneAdminView({
 
   return (
     <Stack gap="md">
-      <Box>
-        <Text fw={700} size="md">
-          Proxlane 連携・エンドポイント管理
-        </Text>
-        <Text size="xs" c="dimmed">
-          運営者の Automation Token に紐づくトンネル枠・固定ポート予約を一元管理します。
-        </Text>
-      </Box>
+      <Group justify="space-between">
+        <Box>
+          <Text fw={700} size="md">
+            Proxlane 連携・トンネル統合コンソール
+          </Text>
+          <Text size="xs" c="dimmed">
+            運営者の Automation Token、稼働中トンネルトポロジー（ゲーム鯖 & 外部API）、固定枠予約、接続診断を一元管理します。
+          </Text>
+        </Box>
+        <Button
+          variant="default"
+          leftSection={<Activity size={14} />}
+          loading={runningDoctor}
+          onClick={async () => {
+            setRunningDoctor(true);
+            try {
+              const rep = await apiFetch<ProxlaneDoctorReport>('/api/v1/admin/proxlane/doctor', {
+                method: 'POST',
+              });
+              setDoctor(rep);
+            } catch (ex: any) {
+              notify(ex.message, true);
+            } finally {
+              setRunningDoctor(false);
+            }
+          }}
+        >
+          Proxlane Doctor 診断実行
+        </Button>
+      </Group>
+
+      {doctor && (
+        <Paper p="sm">
+          <Group justify="space-between" mb="xs">
+            <Group gap="xs">
+              <Text size="xs" fw={700} tt="uppercase">
+                PROXLANE DOCTOR DIAGNOSTICS
+              </Text>
+              <Badge
+                color={
+                  doctor.summary_status === 'healthy'
+                    ? 'teal'
+                    : doctor.summary_status === 'warning'
+                      ? 'yellow'
+                      : 'red'
+                }
+                variant="outline"
+              >
+                {doctor.summary_status.toUpperCase()}
+              </Badge>
+            </Group>
+            <Button size="compact-xs" variant="subtle" onClick={() => setDoctor(null)}>
+              閉じる
+            </Button>
+          </Group>
+          <Table>
+            <Table.Tbody>
+              {doctor.checks.map((chk) => (
+                <Table.Tr key={chk.name}>
+                  <Table.Td w={90}>
+                    <Badge
+                      size="xs"
+                      color={
+                        chk.status === 'pass' ? 'teal' : chk.status === 'warn' ? 'yellow' : 'red'
+                      }
+                      variant="outline"
+                    >
+                      {chk.status.toUpperCase()}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td w={240}>
+                    <Text size="xs" fw={600}>
+                      {chk.name}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="xs" className="mono-num" c="dimmed">
+                      {chk.detail}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Paper>
+      )}
 
       <Paper p="md">
         <Group justify="space-between" mb="sm">
@@ -201,8 +285,9 @@ export function ProxlaneAdminView({
               <Text size="xs" c="dimmed" fw={600}>
                 RESERVED ENDPOINTS
               </Text>
-              <Text className="mono-num" fw={700} size="lg" mt={4}>
-                TCP {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
+              <Text className="mono-num" fw={700} size="sm" mt={6}>
+                HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
+                {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
                 {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
               </Text>
             </Paper>
@@ -219,10 +304,100 @@ export function ProxlaneAdminView({
             </Paper>
           </SimpleGrid>
 
+          {/* Unified Active Tunnel Sessions Topology */}
+          <Paper p="sm">
+            <Group justify="space-between" mb="xs">
+              <Text fw={600} size="sm">
+                構成済み・稼働中トンネル一覧 (Active Tunnel Topology)
+              </Text>
+              <Badge variant="outline" color="gray" className="mono-num">
+                {(proxlane.active_sessions || []).length} SESSIONS
+              </Badge>
+            </Group>
+            <Table>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th w={110}>TYPE</Table.Th>
+                  <Table.Th>TARGET</Table.Th>
+                  <Table.Th w={140}>LOCAL</Table.Th>
+                  <Table.Th w={100}>MODE</Table.Th>
+                  <Table.Th>PUBLIC ENDPOINT</Table.Th>
+                  <Table.Th w={110}>STATE</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {(proxlane.active_sessions || []).length === 0 ? (
+                  <Table.Tr>
+                    <Table.Td colSpan={6} ta="center">
+                      <Text size="xs" c="dimmed" py="xs">
+                        有効化されているトンネルはありません
+                      </Text>
+                    </Table.Td>
+                  </Table.Tr>
+                ) : (
+                  (proxlane.active_sessions || []).map((sess, idx) => (
+                    <Table.Tr key={`${sess.target_id}-${sess.port_key}-${idx}`}>
+                      <Table.Td>
+                        <Badge
+                          size="xs"
+                          color={sess.kind === 'external_api' ? 'cyan' : 'teal'}
+                          variant="outline"
+                        >
+                          {sess.protocol.toUpperCase()}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="xs" fw={600}>
+                          {sess.target_name}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Code className="mono-num">{sess.local_target}</Code>
+                      </Table.Td>
+                      <Table.Td>
+                        <Group gap={4}>
+                          <Text size="xs" className="mono-num" tt="uppercase">
+                            {sess.mode}
+                          </Text>
+                          {sess.expires_in && (
+                            <Badge size="xs" color="yellow" variant="outline">
+                              {sess.expires_in}
+                            </Badge>
+                          )}
+                        </Group>
+                      </Table.Td>
+                      <Table.Td>
+                        {sess.public_address ? (
+                          <Group gap={6} wrap="nowrap">
+                            <Code className="mono-num">{sess.public_address}</Code>
+                            <CopyButton value={sess.public_address}>
+                              {({ copied, copy }) => (
+                                <ActionIcon size="xs" variant="subtle" onClick={copy}>
+                                  {copied ? <Check size={12} /> : <Copy size={12} />}
+                                </ActionIcon>
+                              )}
+                            </CopyButton>
+                          </Group>
+                        ) : (
+                          <Text size="xs" c="dimmed">
+                            standby (waiting for start)
+                          </Text>
+                        )}
+                      </Table.Td>
+                      <Table.Td>
+                        <TunnelStatusTag status={sess.status} />
+                      </Table.Td>
+                    </Table.Tr>
+                  ))
+                )}
+              </Table.Tbody>
+            </Table>
+          </Paper>
+
           <Paper p="sm">
             <Group justify="space-between" mb="sm">
               <Text fw={600} size="sm">
-                予約固定エンドポイント一覧
+                予約固定エンドポイント一覧 (HTTP / TCP / UDP)
               </Text>
               <form
                 onSubmit={async (e) => {
@@ -242,16 +417,17 @@ export function ProxlaneAdminView({
               >
                 <Group gap={6}>
                   <Select
-                    w={85}
+                    w={95}
                     value={resProto}
-                    onChange={(v) => v && setResProto(v as 'tcp' | 'udp')}
+                    onChange={(v) => v && setResProto(v as 'http' | 'tcp' | 'udp')}
                     data={[
+                      { value: 'http', label: 'HTTP' },
                       { value: 'tcp', label: 'TCP' },
                       { value: 'udp', label: 'UDP' },
                     ]}
                   />
                   <TextInput
-                    placeholder="subdomain (例: mc-sub)"
+                    placeholder="subdomain (例: mc-sub / ext-api)"
                     value={resSub}
                     onChange={(e) => setResSub(e.currentTarget.value)}
                     styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
@@ -278,13 +454,19 @@ export function ProxlaneAdminView({
                 {(proxlane.reserved_endpoints || []).map((ep) => (
                   <Table.Tr key={ep.id}>
                     <Table.Td>
-                      <Badge size="xs" variant="outline">
+                      <Badge
+                        size="xs"
+                        color={ep.protocol === 'http' ? 'cyan' : 'teal'}
+                        variant="outline"
+                      >
                         {ep.protocol.toUpperCase()}
                       </Badge>
                     </Table.Td>
                     <Table.Td>
                       <Code className="mono-num">
-                        {ep.public_host}:{ep.remote_port}
+                        {ep.protocol === 'http'
+                          ? `https://${ep.public_host}`
+                          : `${ep.public_host}:${ep.remote_port}`}
                       </Code>
                     </Table.Td>
                     <Table.Td>
@@ -522,8 +704,12 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
 // --- 3. External Provisioning API & Webhooks ---
 
 export function ExternalAPIAdminView({
+  proxlane,
+  onRefreshProxlane,
   notify,
 }: {
+  proxlane: ProxlaneOverview | null;
+  onRefreshProxlane: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const [keys, setKeys] = useState<ExternalAPIKey[]>([]);
@@ -538,6 +724,33 @@ export function ExternalAPIAdminView({
   const [whName, setWhName] = useState('');
   const [whUrl, setWhUrl] = useState('');
   const [issuedWhSecret, setIssuedWhSecret] = useState('');
+
+  const extTunnel = proxlane?.external_api_tunnel;
+  const httpEndpoints = (proxlane?.reserved_endpoints || []).filter(
+    (ep) => ep.protocol === 'http' && (!ep.assigned_server_id || ep.assigned_server_id === '__external_api__')
+  );
+
+  const updateExtTunnel = async (
+    enabled: boolean,
+    mode: 'dynamic' | 'reserved',
+    resEpId?: string
+  ) => {
+    try {
+      await apiFetch('/api/v1/admin/proxlane/external-tunnel', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled,
+          assignment_mode: mode,
+          reserved_endpoint_id: mode === 'reserved' ? resEpId : undefined,
+        }),
+      });
+      onRefreshProxlane();
+      setTimeout(onRefreshProxlane, 600);
+      notify(enabled ? '外部API用 Proxlane トンネルを有効化しました' : '外部API用トンネルを停止しました');
+    } catch (ex: any) {
+      notify(ex.message, true);
+    }
+  };
 
   const load = () => {
     apiFetch<{ data: ExternalAPIKey[]; available_scopes: string[] }>(
@@ -565,9 +778,114 @@ export function ExternalAPIAdminView({
           外部プロビジョニング API (`/api/external/v1`)
         </Text>
         <Text size="xs" c="dimmed">
-          外部の契約サイト・決済システムからサーバーの自動構築・Suspend・解約削除を制御する API キーと Webhook を管理します。
+          外部の契約サイト・決済システムからサーバーの自動構築・Suspend・解約削除を制御する API キー・Proxlane 専用公開トンネル・Webhook を管理します。
         </Text>
       </Box>
+
+      {/* Dedicated Proxlane HTTP Tunnel for External API (Isolated from Admin Web UI!) */}
+      <Paper p="md">
+        <Group justify="space-between" wrap="wrap" mb="xs">
+          <Group gap="xs">
+            <Globe size={16} color="var(--mantine-color-teal-5)" />
+            <Text fw={600} size="sm">
+              Proxlane 外部 API 専用公開トンネル（管理画面非露出・隔離ポート）
+            </Text>
+            {extTunnel && <TunnelStatusTag status={extTunnel.tunnel_status} />}
+          </Group>
+
+          <Switch
+            size="xs"
+            label="Proxlane HTTP 公開 ON (1枠使用)"
+            disabled={!proxlane?.configured}
+            checked={Boolean(extTunnel?.enabled)}
+            onChange={(ev) =>
+              updateExtTunnel(
+                ev.currentTarget.checked,
+                extTunnel?.assignment_mode || 'reserved',
+                extTunnel?.reserved_endpoint_id
+              )
+            }
+          />
+        </Group>
+
+        <Text size="xs" c="dimmed" mb="sm">
+          管理コンソール（Web UI）は LAN 内に閉じたまま、<Code className="mono-num">{extTunnel?.local_listen_addr || '127.0.0.1:8081'}</Code> で待受する <Code>/api/external/v1/*</Code> のみを Proxlane HTTPS トンネルで外部契約サイトへ安全に公開します。
+        </Text>
+
+        {proxlane?.configured ? (
+          <Stack gap="xs">
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+              <SegmentedControl
+                size="xs"
+                value={extTunnel?.assignment_mode || 'reserved'}
+                onChange={(v) =>
+                  updateExtTunnel(
+                    Boolean(extTunnel?.enabled),
+                    v as 'dynamic' | 'reserved',
+                    extTunnel?.reserved_endpoint_id
+                  )
+                }
+                data={[
+                  { value: 'reserved', label: '予約 HTTP ホスト (推奨・URL固定)' },
+                  { value: 'dynamic', label: '動的 HTTPS URL' },
+                ]}
+              />
+
+              {(extTunnel?.assignment_mode || 'reserved') === 'reserved' && (
+                <Select
+                  placeholder={`空きHTTP予約枠から自動選択 (${httpEndpoints.length} 件)`}
+                  value={extTunnel?.reserved_endpoint_id || ''}
+                  onChange={(v) =>
+                    updateExtTunnel(Boolean(extTunnel?.enabled), 'reserved', v || undefined)
+                  }
+                  data={httpEndpoints.map((ep) => ({
+                    value: ep.id,
+                    label: `https://${ep.public_host}`,
+                  }))}
+                />
+              )}
+            </SimpleGrid>
+
+            {extTunnel?.enabled && (
+              <Paper p="xs">
+                <Group justify="space-between" wrap="wrap" gap="xs">
+                  <Group gap="xs">
+                    <Text size="xs" c="dimmed" fw={600}>
+                      EXTERNAL BASE URL:
+                    </Text>
+                    <Code className="mono-num">
+                      {extTunnel.public_url
+                        ? `${extTunnel.public_url}/api/external/v1`
+                        : 'allocating https endpoint...'}
+                    </Code>
+                  </Group>
+
+                  {extTunnel.public_url && (
+                    <CopyButton value={`${extTunnel.public_url}/api/external/v1`}>
+                      {({ copied, copy }) => (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                          onClick={copy}
+                        >
+                          {copied ? 'Copied' : 'Copy Base URL'}
+                        </Button>
+                      )}
+                    </CopyButton>
+                  )}
+                </Group>
+              </Paper>
+            )}
+          </Stack>
+        ) : (
+          <Alert color="yellow" variant="light" py="xs">
+            <Text size="xs">
+              Proxlane Automation Token が未設定です。「Proxlane 連携」画面でトークンを登録すると有効化できます。
+            </Text>
+          </Alert>
+        )}
+      </Paper>
 
       <Paper p="md">
         <Text fw={600} size="sm" mb="xs">

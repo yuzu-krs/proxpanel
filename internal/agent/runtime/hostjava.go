@@ -144,44 +144,67 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 	case "minecraft-java-paper":
 		if mcVer == "latest" {
 			var proj struct {
-				Versions []string `json:"versions"`
+				Versions map[string][]string `json:"versions"`
 			}
-			if err := h.getJSON(ctx, "https://api.papermc.io/v2/projects/paper", &proj); err != nil || len(proj.Versions) == 0 {
+			if err := h.getJSON(ctx, "https://fill.papermc.io/v3/projects/paper", &proj); err != nil || len(proj.Versions) == 0 {
 				return fmt.Errorf("resolve Paper latest version: %w", err)
 			}
-			mcVer = proj.Versions[len(proj.Versions)-1]
+			mcVer = pickHighestReleaseVersion(proj.Versions)
+			if mcVer == "" {
+				return fmt.Errorf("no release versions found in PaperMC Fill v3 API")
+			}
 		}
-		var buildsResp struct {
-			Builds []struct {
-				Build     int `json:"build"`
-				Downloads struct {
-					Application struct {
-						Name string `json:"name"`
-					} `json:"application"`
-				} `json:"downloads"`
-			} `json:"builds"`
+		type paperBuildV3 struct {
+			ID        int    `json:"id"`
+			Channel   string `json:"channel"`
+			Downloads map[string]struct {
+				Name      string `json:"name"`
+				URL       string `json:"url"`
+				Checksums struct {
+					SHA256 string `json:"sha256"`
+				} `json:"checksums"`
+			} `json:"downloads"`
 		}
-		if err := h.getJSON(ctx, fmt.Sprintf("https://api.papermc.io/v2/projects/paper/versions/%s/builds", mcVer), &buildsResp); err != nil || len(buildsResp.Builds) == 0 {
+		var builds []paperBuildV3
+		if err := h.getJSON(ctx, fmt.Sprintf("https://fill.papermc.io/v3/projects/paper/versions/%s/builds", mcVer), &builds); err != nil || len(builds) == 0 {
 			return fmt.Errorf("resolve Paper builds for %s: %w", mcVer, err)
 		}
-		targetBuild := buildsResp.Builds[len(buildsResp.Builds)-1]
+
+		// Pick highest STABLE build by default (or highest overall if no STABLE build exists yet)
+		var targetBuild *paperBuildV3
 		wantBuild := strings.TrimSpace(opts.EnvVars["PAPER_BUILD"])
 		if wantBuild != "" && wantBuild != "latest" {
 			if bNum, pErr := strconv.Atoi(wantBuild); pErr == nil {
-				for _, b := range buildsResp.Builds {
-					if b.Build == bNum {
-						targetBuild = b
+				for i := range builds {
+					if builds[i].ID == bNum {
+						targetBuild = &builds[i]
 						break
 					}
 				}
 			}
 		}
-		dlName := targetBuild.Downloads.Application.Name
-		if dlName == "" {
-			dlName = fmt.Sprintf("paper-%s-%d.jar", mcVer, targetBuild.Build)
+		if targetBuild == nil {
+			for i := range builds {
+				if strings.EqualFold(builds[i].Channel, "STABLE") && (targetBuild == nil || builds[i].ID > targetBuild.ID) {
+					targetBuild = &builds[i]
+				}
+			}
 		}
-		dlURL := fmt.Sprintf("https://api.papermc.io/v2/projects/paper/versions/%s/builds/%d/downloads/%s", mcVer, targetBuild.Build, dlName)
-		return h.downloadFile(ctx, dlURL, destJar, onLine)
+		if targetBuild == nil {
+			for i := range builds {
+				if targetBuild == nil || builds[i].ID > targetBuild.ID {
+					targetBuild = &builds[i]
+				}
+			}
+		}
+		dl, ok := targetBuild.Downloads["server:default"]
+		if !ok || dl.URL == "" {
+			return fmt.Errorf("Paper build %d for %s has no server:default download URL", targetBuild.ID, mcVer)
+		}
+		if onLine != nil {
+			onLine(fmt.Sprintf("[Installer] Resolved Paper %s build #%d (%s)", mcVer, targetBuild.ID, targetBuild.Channel))
+		}
+		return h.downloadFile(ctx, dl.URL, destJar, onLine)
 
 	case "minecraft-java-vanilla":
 		var manifest struct {
@@ -562,4 +585,38 @@ func (h *HostJavaRuntime) WriteStdin(_ context.Context, serverID, command string
 
 func (h *HostJavaRuntime) RemoveServer(ctx context.Context, serverID string) error {
 	return h.KillServer(ctx, serverID)
+}
+
+func pickHighestReleaseVersion(groups map[string][]string) string {
+	var best string
+	var bestTuple [3]int
+	for _, list := range groups {
+		for _, v := range list {
+			if strings.Contains(v, "-") {
+				continue
+			}
+			parts := strings.Split(v, ".")
+			var tup [3]int
+			valid := true
+			for i := 0; i < len(parts) && i < 3; i++ {
+				n, err := strconv.Atoi(parts[i])
+				if err != nil {
+					valid = false
+					break
+				}
+				tup[i] = n
+			}
+			if !valid {
+				continue
+			}
+			if best == "" ||
+				tup[0] > bestTuple[0] ||
+				(tup[0] == bestTuple[0] && tup[1] > bestTuple[1]) ||
+				(tup[0] == bestTuple[0] && tup[1] == bestTuple[1] && tup[2] > bestTuple[2]) {
+				best = v
+				bestTuple = tup
+			}
+		}
+	}
+	return best
 }

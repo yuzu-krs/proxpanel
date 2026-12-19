@@ -133,13 +133,15 @@ install:
     #!/bin/sh
     set -eu
     cd /mnt/server
+    UA="Proxpanel/0.1 (https://github.com/yuzu-krs/proxpanel)"
     VER="${MC_VERSION}"
     if [ "${VER}" = "latest" ]; then
-      VER=$(curl -fsSL https://api.papermc.io/v2/projects/paper | jq -r '.versions[-1]')
+      VER=$(curl -fsSL -A "${UA}" https://fill.papermc.io/v3/projects/paper | jq -r '[.versions[][] | select(contains("-") | not)][0]')
     fi
-    BUILD="${PAPER_BUILD}"
-    if [ "${BUILD}" = "latest" ]; then
-      BUILD=$(curl -fsSL "https://api.papermc.io/v2/projects/paper/versions/${VER}/builds" | jq -r '.builds[-1].build')
+    BUILDS_JSON=$(curl -fsSL -A "${UA}" "https://fill.papermc.io/v3/projects/paper/versions/${VER}/builds")
+    if [ "${PAPER_BUILD}" = "latest" ]; then
+      DL_URL=$(echo "${BUILDS_JSON}" | jq -r '([.[] | select(.channel == "STABLE")][0] // .[0]).downloads["server:default"].url')
+    else
+      DL_URL=$(echo "${BUILDS_JSON}" | jq -r --argjson b "${PAPER_BUILD}" '.[] | select(.id == $b) | .downloads["server:default"].url')
     fi
-    DL_NAME="paper-${VER}-${BUILD}.jar"
-    curl -fsSL "https://api.papermc.io/v2/projects/paper/versions/${VER}/builds/${BUILD}/downloads/${DL_NAME}" -o "${SERVER_JARFILE}"
+    curl -fsSL -A "${UA}" "${DL_URL}" -o "${SERVER_JARFILE}"

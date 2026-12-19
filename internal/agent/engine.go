@@ -241,6 +241,32 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	if err != nil {
 		return err
 	}
+
+	// Self-heal if previous installation failed and SERVER_JARFILE is not yet present on disk
+	if jarName := req.EnvVars["SERVER_JARFILE"]; jarName != "" {
+		jarPath := filepath.Join(sfs.BaseDir(), filepath.Base(jarName))
+		if _, statErr := os.Stat(jarPath); os.IsNotExist(statErr) {
+			e.appendConsoleLine(req.ServerID, "[Agent] "+jarName+" not found; running installer automatically...")
+			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
+			instErr := e.rt.RunInstaller(ctx, runtime.InstallOptions{
+				ServerID:       req.ServerID,
+				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
+				DataDir:        sfs.BaseDir(),
+				Image:          req.TemplateSpec.Install.Image,
+				Script:         req.TemplateSpec.Install.Script,
+				EnvVars:        req.EnvVars,
+				TimeoutSeconds: req.TemplateSpec.Install.TimeoutSeconds,
+			}, func(line string) {
+				e.appendConsoleLine(req.ServerID, line)
+			})
+			if instErr != nil {
+				e.appendConsoleLine(req.ServerID, "[Agent] Installation failed: "+instErr.Error())
+				e.setServerState(req.ServerID, domain.ServerStatusInstallFailed, "")
+				return instErr
+			}
+		}
+	}
+
 	for _, cf := range req.TemplateSpec.ConfigFiles {
 		expanded := make(map[string]string, len(cf.Set))
 		for k, v := range cf.Set {

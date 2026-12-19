@@ -24,21 +24,24 @@ func SPAHandler() http.Handler {
 			return
 		}
 		cleanPath := strings.TrimPrefix(r.URL.Path, "/")
-		if cleanPath == "" {
-			cleanPath = "index.html"
+		if cleanPath != "" && cleanPath != "index.html" {
+			if f, err := sub.Open(cleanPath); err == nil {
+				_ = f.Close()
+				if strings.HasPrefix(cleanPath, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
-		if f, err := sub.Open(cleanPath); err == nil {
-			_ = f.Close()
-			fileServer.ServeHTTP(w, r)
-			return
-		}
-		// SPA client-side route fallback
+		// Serve index.html with no-cache so browser refreshes always load the latest bundle
 		indexBytes, err := fs.ReadFile(sub, "index.html")
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})

@@ -815,3 +815,213 @@ func (r *auditLogRepo) List(ctx context.Context, serverID *string, limit int) ([
 	}
 	return out, rows.Err()
 }
+
+// --- ScheduleRepository ---
+
+type scheduleRepo struct{ s *Store }
+
+func scanSchedule(scanner interface{ Scan(dest ...any) error }) (*domain.Schedule, error) {
+	var sc domain.Schedule
+	var onlineInt, activeInt int
+	var lastRun, nextRun sql.NullString
+	var createdStr string
+	err := scanner.Scan(
+		&sc.ID, &sc.ServerID, &sc.Name, &sc.CronExpr,
+		&onlineInt, &activeInt, &lastRun, &nextRun, &createdStr,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNoRows
+	}
+	if err != nil {
+		return nil, err
+	}
+	sc.OnlyWhenOnline = intToBool(onlineInt)
+	sc.IsActive = intToBool(activeInt)
+	sc.LastRunAt = parseTimePtr(lastRun)
+	sc.NextRunAt = parseTimePtr(nextRun)
+	sc.CreatedAt = parseTime(createdStr)
+	return &sc, nil
+}
+
+const scheduleSelectCols = `id, server_id, name, cron_expr, only_when_online, is_active, last_run_at, next_run_at, created_at`
+
+func (r *scheduleRepo) listTasks(ctx context.Context, scheduleID string) ([]domain.ScheduleTask, error) {
+	rows, err := r.s.reader().QueryContext(ctx, `
+		SELECT id, schedule_id, sequence_order, action_type, payload_json, delay_seconds
+		FROM schedule_tasks WHERE schedule_id = ? ORDER BY sequence_order ASC
+	`, scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.ScheduleTask, 0)
+	for rows.Next() {
+		var t domain.ScheduleTask
+		var payloadJSON string
+		if err := rows.Scan(&t.ID, &t.ScheduleID, &t.SequenceOrder, &t.ActionType, &payloadJSON, &t.DelaySeconds); err != nil {
+			return nil, err
+		}
+		t.Payload = map[string]any{}
+		_ = json.Unmarshal([]byte(payloadJSON), &t.Payload)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (r *scheduleRepo) Create(ctx context.Context, sc *domain.Schedule, tasks []domain.ScheduleTask) error {
+	if sc.ID == "" {
+		sc.ID = domain.NewID()
+	}
+	if sc.CreatedAt.IsZero() {
+		sc.CreatedAt = domain.NowUTC()
+	}
+	return r.s.WithTx(ctx, func(tx repository.Store) error {
+		ts := tx.(*Store)
+		_, err := ts.writer().ExecContext(ctx, `
+			INSERT INTO schedules (id, server_id, name, cron_expr, only_when_online, is_active, last_run_at, next_run_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, sc.ID, sc.ServerID, sc.Name, sc.CronExpr, boolToInt(sc.OnlyWhenOnline), boolToInt(sc.IsActive),
+			formatTimePtr(sc.LastRunAt), formatTimePtr(sc.NextRunAt), formatTime(sc.CreatedAt))
+		if err != nil {
+			return err
+		}
+		for i, t := range tasks {
+			if t.ID == "" {
+				t.ID = domain.NewID()
+			}
+			seq := t.SequenceOrder
+			if seq <= 0 {
+				seq = i + 1
+			}
+			payloadBytes, _ := json.Marshal(t.Payload)
+			if len(t.Payload) == 0 {
+				payloadBytes = []byte("{}")
+			}
+			if _, err := ts.writer().ExecContext(ctx, `
+				INSERT INTO schedule_tasks (id, schedule_id, sequence_order, action_type, payload_json, delay_seconds)
+				VALUES (?, ?, ?, ?, ?, ?)
+			`, t.ID, sc.ID, seq, t.ActionType, string(payloadBytes), t.DelaySeconds); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *scheduleRepo) GetByID(ctx context.Context, id string) (*domain.Schedule, error) {
+	sc, err := scanSchedule(r.s.reader().QueryRowContext(ctx, `SELECT `+scheduleSelectCols+` FROM schedules WHERE id = ?`, id))
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := r.listTasks(ctx, sc.ID)
+	if err != nil {
+		return nil, err
+	}
+	sc.Tasks = tasks
+	return sc, nil
+}
+
+func (r *scheduleRepo) ListByServer(ctx context.Context, serverID string) ([]domain.Schedule, error) {
+	rows, err := r.s.reader().QueryContext(ctx, `SELECT `+scheduleSelectCols+` FROM schedules WHERE server_id = ? ORDER BY created_at ASC`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.Schedule, 0)
+	for rows.Next() {
+		sc, err := scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		tasks, err := r.listTasks(ctx, out[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		out[i].Tasks = tasks
+	}
+	return out, nil
+}
+
+func (r *scheduleRepo) ListDue(ctx context.Context, now time.Time) ([]domain.Schedule, error) {
+	rows, err := r.s.reader().QueryContext(ctx, `
+		SELECT `+scheduleSelectCols+` FROM schedules
+		WHERE is_active = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?
+	`, formatTime(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]domain.Schedule, 0)
+	for rows.Next() {
+		sc, err := scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		tasks, _ := r.listTasks(ctx, out[i].ID)
+		out[i].Tasks = tasks
+	}
+	return out, nil
+}
+
+func (r *scheduleRepo) Update(ctx context.Context, sc *domain.Schedule, tasks []domain.ScheduleTask) error {
+	return r.s.WithTx(ctx, func(tx repository.Store) error {
+		ts := tx.(*Store)
+		_, err := ts.writer().ExecContext(ctx, `
+			UPDATE schedules
+			SET name = ?, cron_expr = ?, only_when_online = ?, is_active = ?, next_run_at = ?
+			WHERE id = ?
+		`, sc.Name, sc.CronExpr, boolToInt(sc.OnlyWhenOnline), boolToInt(sc.IsActive), formatTimePtr(sc.NextRunAt), sc.ID)
+		if err != nil {
+			return err
+		}
+		if tasks != nil {
+			if _, err := ts.writer().ExecContext(ctx, `DELETE FROM schedule_tasks WHERE schedule_id = ?`, sc.ID); err != nil {
+				return err
+			}
+			for i, t := range tasks {
+				if t.ID == "" {
+					t.ID = domain.NewID()
+				}
+				seq := t.SequenceOrder
+				if seq <= 0 {
+					seq = i + 1
+				}
+				payloadBytes, _ := json.Marshal(t.Payload)
+				if len(t.Payload) == 0 {
+					payloadBytes = []byte("{}")
+				}
+				if _, err := ts.writer().ExecContext(ctx, `
+					INSERT INTO schedule_tasks (id, schedule_id, sequence_order, action_type, payload_json, delay_seconds)
+					VALUES (?, ?, ?, ?, ?, ?)
+				`, t.ID, sc.ID, seq, t.ActionType, string(payloadBytes), t.DelaySeconds); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (r *scheduleRepo) UpdateRunTimestamps(ctx context.Context, id string, lastRun time.Time, nextRun *time.Time) error {
+	_, err := r.s.writer().ExecContext(ctx, `
+		UPDATE schedules SET last_run_at = ?, next_run_at = ? WHERE id = ?
+	`, formatTime(lastRun), formatTimePtr(nextRun), id)
+	return err
+}
+
+func (r *scheduleRepo) Delete(ctx context.Context, id string) error {
+	_, err := r.s.writer().ExecContext(ctx, `DELETE FROM schedules WHERE id = ?`, id)
+	return err
+}

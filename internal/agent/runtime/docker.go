@@ -36,11 +36,15 @@ type DockerRuntime struct {
 	attached map[string]context.CancelFunc
 }
 
-// NewAutoRuntime selects DockerRuntime when reachable, or gracefully falls back to MockRuntime when PROXPANEL_RUNTIME=mock or Docker is absent.
+// NewAutoRuntime selects DockerRuntime when reachable, HostJavaRuntime when Java is installed on the host,
+// or MockRuntime when PROXPANEL_RUNTIME=mock or neither Docker nor Java is available.
 func NewAutoRuntime(ctx context.Context, mode string) (ContainerRuntime, error) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "mock" {
 		return NewMockRuntime(), nil
+	}
+	if mode == "host" || mode == "java" {
+		return NewHostJavaRuntime()
 	}
 	dr, err := NewDockerRuntime()
 	if err == nil {
@@ -53,6 +57,9 @@ func NewAutoRuntime(ctx context.Context, mode string) (ContainerRuntime, error) 
 		}
 	} else if mode == "docker" {
 		return nil, err
+	}
+	if hj, hjErr := NewHostJavaRuntime(); hjErr == nil {
+		return hj, nil
 	}
 	return NewMockRuntime(), nil
 }

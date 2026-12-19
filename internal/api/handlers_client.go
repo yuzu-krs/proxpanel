@@ -77,12 +77,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Identifier string `json:"identifier"`
 		Password   string `json:"password"`
+		TOTPCode   string `json:"totp_code"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
 	}
-	u, sessToken, csrf, err := s.svc.Login(r.Context(), req.Identifier, req.Password, ip, r.UserAgent())
+	u, sessToken, csrf, err := s.svc.Login(r.Context(), req.Identifier, req.Password, req.TOTPCode, ip, r.UserAgent())
 	if err != nil {
 		writeError(w, err)
 		return
@@ -834,6 +835,181 @@ func (s *Server) handleAdminListAuditLogs(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+}
+
+// --- TOTP 2FA Handlers ---
+
+func (s *Server) handleSetupTOTP(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	secret, uri, err := s.svc.BeginTOTPSetup(r.Context(), u.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret":      secret,
+		"otpauth_uri": uri,
+	})
+}
+
+func (s *Server) handleEnableTOTP(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	updated, err := s.svc.EnableTOTP(r.Context(), u.ID, req.Code)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, nil, "auth.totp_enable", "user", u.ID, clientIP(r), nil)
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
+}
+
+func (s *Server) handleDisableTOTP(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	updated, err := s.svc.DisableTOTP(r.Context(), u.ID, req.Password)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, nil, "auth.totp_disable", "user", u.ID, clientIP(r), nil)
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
+}
+
+// --- Server Schedule Handlers ---
+
+func (s *Server) handleListSchedules(w http.ResponseWriter, r *http.Request) {
+	srvID := chi.URLParam(r, "serverID")
+	if _, err := s.svc.AuthorizeServer(r.Context(), currentUser(r), srvID, domain.PermServerView); err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := s.svc.Store.Schedules().ListByServer(r.Context(), srvID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+}
+
+func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
+	srvID := chi.URLParam(r, "serverID")
+	u := currentUser(r)
+	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage); err != nil {
+		writeError(w, err)
+		return
+	}
+	var in service.UpsertScheduleInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	sc, err := s.svc.CreateSchedule(r.Context(), srvID, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, &srvID, "schedule.create", "schedule", sc.ID, clientIP(r), map[string]any{"name": sc.Name})
+	writeJSON(w, http.StatusCreated, sc)
+}
+
+func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
+	srvID := chi.URLParam(r, "serverID")
+	scID := chi.URLParam(r, "scheduleID")
+	u := currentUser(r)
+	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage); err != nil {
+		writeError(w, err)
+		return
+	}
+	var in service.UpsertScheduleInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	sc, err := s.svc.UpdateSchedule(r.Context(), srvID, scID, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sc)
+}
+
+func (s *Server) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
+	srvID := chi.URLParam(r, "serverID")
+	scID := chi.URLParam(r, "scheduleID")
+	u := currentUser(r)
+	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermPowerManage); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.svc.ExecuteSchedule(r.Context(), srvID, scID, true); err != nil {
+		writeError(w, err)
+		return
+	}
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, &srvID, "schedule.run", "schedule", scID, clientIP(r), nil)
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
+	srvID := chi.URLParam(r, "serverID")
+	scID := chi.URLParam(r, "scheduleID")
+	u := currentUser(r)
+	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.svc.DeleteSchedule(r.Context(), srvID, scID); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// --- Admin Discord Notification Settings ---
+
+func (s *Server) handleAdminGetDiscordNotifications(w http.ResponseWriter, r *http.Request) {
+	view, err := s.svc.GetDiscordNotifications(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleAdminUpdateDiscordNotifications(w http.ResponseWriter, r *http.Request) {
+	var in service.UpdateDiscordNotificationsInput
+	if err := decodeJSON(r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	view, err := s.svc.SaveDiscordNotifications(r.Context(), in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	u := currentUser(r)
+	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, nil, "settings.discord_update", "settings", "discord", clientIP(r), map[string]any{"enabled": in.Enabled})
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleAdminTestDiscordNotifications(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.SendDiscordTestNotification(r.Context()); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 var _ = context.Background

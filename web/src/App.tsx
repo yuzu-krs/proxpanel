@@ -7,6 +7,7 @@ import {
   Burger,
   Button,
   Code,
+  CopyButton,
   Divider,
   Group,
   NavLink,
@@ -20,6 +21,9 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
+  Bell,
+  Check,
+  Copy,
   Cpu,
   FileCode,
   Globe,
@@ -28,6 +32,7 @@ import {
   Moon,
   ScrollText,
   Server as ServerIcon,
+  ShieldCheck,
   Sun,
   UserCircle,
   Users,
@@ -42,6 +47,7 @@ import {
   AuditLogsAdminView,
   ExternalAPIAdminView,
   NodesAdminView,
+  NotificationsAdminView,
   ProxlaneAdminView,
   TemplatesAdminView,
   UsersAdminView,
@@ -55,6 +61,7 @@ type NavPage =
   | 'external-api'
   | 'nodes'
   | 'templates'
+  | 'notifications'
   | 'audit'
   | 'account';
 
@@ -80,6 +87,10 @@ export function App() {
   const [newPassword, setNewPassword] = useState('');
   const [patName, setPatName] = useState('');
   const [issuedPat, setIssuedPat] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpUri, setTotpUri] = useState('');
+  const [totpVerifyCode, setTotpVerifyCode] = useState('');
+  const [totpDisablePw, setTotpDisablePw] = useState('');
 
   const notify = (msg: string, isErr?: boolean) => {
     notifications.show({
@@ -165,6 +176,7 @@ export function App() {
     { id: 'external-api', label: t.externalApi, icon: KeyRound, adminOnly: true },
     { id: 'nodes', label: t.nodes, icon: Cpu, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
+    { id: 'notifications', label: t.notifications, icon: Bell, adminOnly: true },
     { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
     { id: 'account', label: t.account, icon: UserCircle },
   ];
@@ -340,6 +352,8 @@ export function App() {
 
           {page === 'templates' && isAdmin && <TemplatesAdminView notify={notify} />}
 
+          {page === 'notifications' && isAdmin && <NotificationsAdminView notify={notify} />}
+
           {page === 'audit' && isAdmin && <AuditLogsAdminView />}
 
           {page === 'account' && (
@@ -377,6 +391,132 @@ export function App() {
                     更新
                   </Button>
                 </Group>
+              </Paper>
+
+              <Paper p="md">
+                <Group justify="space-between" mb="xs">
+                  <Group gap={6}>
+                    <ShieldCheck size={15} color="var(--mantine-color-teal-5)" />
+                    <Text fw={600} size="sm">
+                      二要素認証 (TOTP 2FA)
+                    </Text>
+                  </Group>
+                  <Badge color={user.totp_enabled ? 'teal' : 'gray'} variant="outline">
+                    {user.totp_enabled ? 'ENABLED' : 'DISABLED'}
+                  </Badge>
+                </Group>
+
+                {user.totp_enabled ? (
+                  <Stack gap="xs">
+                    <Text size="xs" c="dimmed">
+                      現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。
+                    </Text>
+                    <Group gap="xs">
+                      <PasswordInput
+                        style={{ flex: 1 }}
+                        placeholder="現在のパスワード"
+                        value={totpDisablePw}
+                        onChange={(e) => setTotpDisablePw(e.currentTarget.value)}
+                      />
+                      <Button
+                        color="red"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            const res = await apiFetch<{ user: User }>('/api/v1/auth/totp/disable', {
+                              method: 'POST',
+                              body: JSON.stringify({ password: totpDisablePw }),
+                            });
+                            setUser(res.user);
+                            setTotpDisablePw('');
+                            notify('二要素認証を無効化しました');
+                          } catch (ex: any) {
+                            notify(ex.message, true);
+                          }
+                        }}
+                      >
+                        無効化
+                      </Button>
+                    </Group>
+                  </Stack>
+                ) : totpSecret ? (
+                  <Stack gap="xs">
+                    <Text size="xs" c="dimmed">
+                      認証アプリ（Google Authenticator / 1Password / Authy）に以下のシークレットキーまたは URI を登録し、6桁コードを入力してください。
+                    </Text>
+                    <Group gap={6}>
+                      <Code className="mono-num" fw={600}>
+                        {totpSecret}
+                      </Code>
+                      <CopyButton value={totpSecret}>
+                        {({ copied, copy }) => (
+                          <ActionIcon size="xs" variant="subtle" onClick={copy}>
+                            {copied ? <Check size={12} /> : <Copy size={12} />}
+                          </ActionIcon>
+                        )}
+                      </CopyButton>
+                      <CopyButton value={totpUri}>
+                        {({ copied, copy }) => (
+                          <Button size="compact-xs" variant="default" onClick={copy}>
+                            {copied ? 'URI コピー済み' : 'otpauth URI コピー'}
+                          </Button>
+                        )}
+                      </CopyButton>
+                    </Group>
+                    <Group gap="xs">
+                      <TextInput
+                        style={{ flex: 1 }}
+                        placeholder="6桁確認コード (例: 123456)"
+                        maxLength={6}
+                        value={totpVerifyCode}
+                        onChange={(e) => setTotpVerifyCode(e.currentTarget.value)}
+                        styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                      />
+                      <Button
+                        onClick={async () => {
+                          try {
+                            const res = await apiFetch<{ user: User }>('/api/v1/auth/totp/enable', {
+                              method: 'POST',
+                              body: JSON.stringify({ code: totpVerifyCode }),
+                            });
+                            setUser(res.user);
+                            setTotpSecret('');
+                            setTotpUri('');
+                            setTotpVerifyCode('');
+                            notify('二要素認証を有効化しました');
+                          } catch (ex: any) {
+                            notify(ex.message, true);
+                          }
+                        }}
+                      >
+                        有効化を確定
+                      </Button>
+                    </Group>
+                  </Stack>
+                ) : (
+                  <Group justify="space-between">
+                    <Text size="xs" c="dimmed">
+                      RFC 6238 標準の認証アプリによる6桁ワンタイムパスワード保護を追加します。
+                    </Text>
+                    <Button
+                      variant="default"
+                      onClick={async () => {
+                        try {
+                          const res = await apiFetch<{ secret: string; otpauth_uri: string }>(
+                            '/api/v1/auth/totp/setup',
+                            { method: 'POST' }
+                          );
+                          setTotpSecret(res.secret);
+                          setTotpUri(res.otpauth_uri);
+                        } catch (ex: any) {
+                          notify(ex.message, true);
+                        }
+                      }}
+                    >
+                      セットアップ開始
+                    </Button>
+                  </Group>
+                )}
               </Paper>
 
               <Paper p="md">

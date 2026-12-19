@@ -233,3 +233,40 @@ func DetectCLIVersion(ctx context.Context, bin string, baseArgs []string) string
 	}
 	return line
 }
+
+// StartCapabilities records which flags the installed `proxlane start` CLI binary supports,
+// ensuring seamless compatibility across both v0.1.76 and v0.1.77+ (`agent-integration.md`).
+type StartCapabilities struct {
+	ClientConfig bool
+	ClientName   bool
+	LogFormat    bool
+	NoLocalCheck bool
+	NoAutoUpdate bool
+}
+
+func ProbeStartCapabilities(ctx context.Context, bin string, baseArgs []string) StartCapabilities {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	args := append(append([]string{}, baseArgs...), "start", "--help")
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = append(os.Environ(), "PROXLANE_NO_AUTO_UPDATE=1")
+	out, _ := cmd.CombinedOutput()
+	txt := string(out)
+	if strings.TrimSpace(txt) == "" {
+		// Default to full agent-integration.md flag set when CLI help is unavailable (e.g. unit test stubs)
+		return StartCapabilities{
+			ClientConfig: true,
+			ClientName:   true,
+			LogFormat:    true,
+			NoLocalCheck: true,
+			NoAutoUpdate: true,
+		}
+	}
+	return StartCapabilities{
+		ClientConfig: strings.Contains(txt, "client-config"),
+		ClientName:   strings.Contains(txt, "client-name"),
+		LogFormat:    strings.Contains(txt, "log-format"),
+		NoLocalCheck: strings.Contains(txt, "no-local-check"),
+		NoAutoUpdate: strings.Contains(txt, "no-auto-update"),
+	}
+}

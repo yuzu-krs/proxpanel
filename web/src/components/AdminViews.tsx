@@ -23,10 +23,11 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Activity, Check, Copy, FileCode, Globe, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Bell, Check, Copy, FileCode, Globe, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
+  DiscordNotificationView,
   ExternalAPIKey,
   GameTemplate,
   NodeInfo,
@@ -1586,6 +1587,171 @@ export function AuditLogsAdminView() {
             ))}
           </Table.Tbody>
         </Table>
+      </Paper>
+    </Stack>
+  );
+}
+
+export function NotificationsAdminView({
+  notify,
+}: {
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
+  const [cfg, setCfg] = useState<DiscordNotificationView | null>(null);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [selectedEvents, setSelectedEvents] = useState<string[]>([
+    'server.crashed',
+    'backup.completed',
+    'proxlane.alert',
+  ]);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  const load = () => {
+    apiFetch<DiscordNotificationView>('/api/v1/admin/notifications/discord').then((res) => {
+      setCfg(res);
+      setEnabled(res.enabled);
+      setSelectedEvents(res.events || []);
+    });
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const eventLabels: Record<string, string> = {
+    'server.crashed': 'ゲームサーバー異常終了（Crash）検知時',
+    'backup.completed': '手動・定期バックアップ完了時',
+    'proxlane.alert': 'Proxlane トンネルエラー / 月間転送量 80% 到達時',
+  };
+
+  return (
+    <Stack gap="md" maw={680}>
+      <Box>
+        <Text fw={700} size="md">
+          Discord Webhook アラート通知設定
+        </Text>
+        <Text size="xs" c="dimmed">
+          Webhook URL はデータベース内で AES-256-GCM により暗号化保管され、画面には再表示されません。
+        </Text>
+      </Box>
+
+      <Paper p="md">
+        <Group justify="space-between" mb="sm">
+          <Group gap="xs">
+            <Bell size={15} color="var(--mantine-color-teal-5)" />
+            <Text fw={600} size="sm">
+              DISCORD WEBHOOK CHANNEL
+            </Text>
+            {cfg?.configured ? (
+              <Badge color="teal" variant="outline" className="mono-num">
+                CONFIGURED ({cfg.webhook_masked})
+              </Badge>
+            ) : (
+              <Badge color="gray" variant="outline">
+                UNCONFIGURED
+              </Badge>
+            )}
+          </Group>
+
+          <Switch
+            size="xs"
+            label="Discord 通知を有効化"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.currentTarget.checked)}
+          />
+        </Group>
+
+        <Stack gap="sm">
+          <PasswordInput
+            label="Discord Webhook URL"
+            placeholder={
+              cfg?.configured
+                ? '変更する場合のみ新しい https://discord.com/api/webhooks/... を入力'
+                : 'https://discord.com/api/webhooks/...'
+            }
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.currentTarget.value)}
+            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+          />
+
+          <Box>
+            <Text size="xs" fw={600} mb={6}>
+              通知対象イベント
+            </Text>
+            <Stack gap={6}>
+              {(cfg?.available_events || ['server.crashed', 'backup.completed', 'proxlane.alert']).map(
+                (ev) => (
+                  <Checkbox
+                    key={ev}
+                    size="xs"
+                    label={eventLabels[ev] || ev}
+                    checked={selectedEvents.includes(ev)}
+                    onChange={(e) => {
+                      if (e.currentTarget.checked) {
+                        setSelectedEvents([...selectedEvents, ev]);
+                      } else {
+                        setSelectedEvents(selectedEvents.filter((x) => x !== ev));
+                      }
+                    }}
+                  />
+                )
+              )}
+            </Stack>
+          </Box>
+
+          <Group justify="space-between" mt="xs">
+            <Button
+              variant="default"
+              leftSection={<Send size={13} />}
+              disabled={!cfg?.configured}
+              loading={testing}
+              onClick={async () => {
+                setTesting(true);
+                try {
+                  await apiFetch('/api/v1/admin/notifications/discord/test', { method: 'POST' });
+                  notify('Discord へテスト通知を送信しました');
+                } catch (ex: any) {
+                  notify(ex.message, true);
+                } finally {
+                  setTesting(false);
+                }
+              }}
+            >
+              テスト通知を送信
+            </Button>
+
+            <Button
+              loading={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  const updated = await apiFetch<DiscordNotificationView>(
+                    '/api/v1/admin/notifications/discord',
+                    {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        enabled,
+                        webhook_url: webhookUrl,
+                        events: selectedEvents,
+                      }),
+                    }
+                  );
+                  setCfg(updated);
+                  setWebhookUrl('');
+                  notify('Discord 通知設定を保存しました');
+                } catch (ex: any) {
+                  notify(ex.message, true);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              設定を保存
+            </Button>
+          </Group>
+        </Stack>
       </Paper>
     </Stack>
   );

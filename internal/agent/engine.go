@@ -25,6 +25,7 @@ type serverRuntimeEntry struct {
 	status        string
 	containerID   string
 	bridgeIP      string
+	portMap       map[int]int
 	doneRegex     *regexp.Regexp
 	stopping      bool
 	crashTimes    []time.Time
@@ -200,6 +201,7 @@ func (e *Engine) DeployServer(_ context.Context, req nodegateway.DeployRequest) 
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
 			err := e.rt.RunInstaller(bgCtx, runtime.InstallOptions{
 				ServerID:       req.ServerID,
+				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
 				DataDir:        sfs.BaseDir(),
 				Image:          req.TemplateSpec.Install.Image,
 				Script:         req.TemplateSpec.Install.Script,
@@ -306,6 +308,7 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	e.mu.Lock()
 	ent.containerID = info.ContainerID
 	ent.bridgeIP = info.BridgeIP
+	ent.portMap = info.PortMap
 	if doneRe == nil {
 		ent.status = domain.ServerStatusRunning
 	}
@@ -314,8 +317,22 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	if doneRe == nil {
 		e.setServerState(req.ServerID, domain.ServerStatusRunning, info.ContainerID)
 	}
-	_ = e.tunnelSup.Sync(req.ServerID, info.BridgeIP, req.ProxlaneToken, req.Tunnels)
+	_ = e.tunnelSup.Sync(req.ServerID, info.BridgeIP, req.ProxlaneToken, remapTunnelSpecs(req.Tunnels, info.PortMap))
 	return nil
+}
+
+func remapTunnelSpecs(specs []nodegateway.TunnelPortSpec, portMap map[int]int) []nodegateway.TunnelPortSpec {
+	if len(portMap) == 0 {
+		return specs
+	}
+	out := make([]nodegateway.TunnelPortSpec, len(specs))
+	for i, sp := range specs {
+		if mapped, ok := portMap[sp.ContainerPort]; ok && mapped > 0 {
+			sp.ContainerPort = mapped
+		}
+		out[i] = sp
+	}
+	return out
 }
 
 func (e *Engine) handleContainerExit(serverID string, exitCode int) {
@@ -451,17 +468,19 @@ func (e *Engine) SyncTunnel(_ context.Context, req nodegateway.TunnelSyncRequest
 	e.mu.Lock()
 	ent, ok := e.servers[req.ServerID]
 	var bridgeIP string
+	var portMap map[int]int
 	if ok {
 		ent.spec.ProxlaneToken = req.ProxlaneToken
 		ent.spec.Tunnels = req.Tunnels
 		bridgeIP = ent.bridgeIP
+		portMap = ent.portMap
 	}
 	e.mu.Unlock()
 
 	if bridgeIP == "" {
 		return nil
 	}
-	return e.tunnelSup.Sync(req.ServerID, bridgeIP, req.ProxlaneToken, req.Tunnels)
+	return e.tunnelSup.Sync(req.ServerID, bridgeIP, req.ProxlaneToken, remapTunnelSpecs(req.Tunnels, portMap))
 }
 
 func (e *Engine) DeleteServerData(ctx context.Context, serverID string) error {

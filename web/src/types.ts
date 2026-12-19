@@ -300,3 +300,32 @@ export interface AuditLog {
   metadata: Record<string, unknown>;
   created_at: string;
 }
+
+export interface ScheduleTask {
+  id?: string;
+  sequence_order?: number;
+  action_type: 'command' | 'power' | 'backup';
+  payload: Record<string, any>;
+  delay_seconds: number;
+}
+
+export interface Schedule {
+  id: string;
+  server_id: string;
+  name: string;
+  cron_expr: string;
+  only_when_online: boolean;
+  is_active: boolean;
+  last_run_at?: string;
+  next_run_at?: string;
+  tasks: ScheduleTask[];
+  created_at: string;
+}
+
+export interface DiscordNotificationView {
+  enabled: boolean;
+  configured: boolean;
+  webhook_masked: string;
+  events: string[];
+  available_events: string[];
+}

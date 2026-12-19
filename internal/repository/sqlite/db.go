@@ -241,6 +241,7 @@ func (s *Store) Proxlane() repository.ProxlaneRepository   { return &proxlaneRep
 func (s *Store) Templates() repository.TemplateRepository { return &templateRepo{s} }
 func (s *Store) Servers() repository.ServerRepository     { return &serverRepo{s} }
 func (s *Store) Backups() repository.BackupRepository     { return &backupRepo{s} }
+func (s *Store) Schedules() repository.ScheduleRepository { return &scheduleRepo{s} }
 func (s *Store) APIKeys() repository.APIKeyRepository     { return &apiKeyRepo{s} }
 func (s *Store) Webhooks() repository.WebhookRepository   { return &webhookRepo{s} }
 func (s *Store) AuditLogs() repository.AuditLogRepository { return &auditLogRepo{s} }

@@ -50,6 +50,9 @@ func NewRouter(svc *service.Container) http.Handler {
 			authed.Post("/auth/logout", s.handleLogout)
 			authed.Get("/auth/me", s.handleMe)
 			authed.Post("/auth/password", s.handleChangePassword)
+			authed.Post("/auth/totp/setup", s.handleSetupTOTP)
+			authed.Post("/auth/totp/enable", s.handleEnableTOTP)
+			authed.Post("/auth/totp/disable", s.handleDisableTOTP)
 			authed.Get("/auth/tokens", s.handleListPATs)
 			authed.Post("/auth/tokens", s.handleCreatePAT)
 			authed.Delete("/auth/tokens/{tokenID}", s.handleDeletePAT)
@@ -95,6 +98,13 @@ func NewRouter(svc *service.Container) http.Handler {
 				sr.Get("/members", s.handleListServerMembers)
 				sr.Post("/members", s.handleUpsertServerMember)
 				sr.Delete("/members/{userID}", s.handleDeleteServerMember)
+
+				// Schedules (Cron automation)
+				sr.Get("/schedules", s.handleListSchedules)
+				sr.Post("/schedules", s.handleCreateSchedule)
+				sr.Put("/schedules/{scheduleID}", s.handleUpdateSchedule)
+				sr.Post("/schedules/{scheduleID}/run", s.handleRunSchedule)
+				sr.Delete("/schedules/{scheduleID}", s.handleDeleteSchedule)
 			})
 
 			// Admin-only endpoints
@@ -130,6 +140,10 @@ func NewRouter(svc *service.Container) http.Handler {
 				adm.Post("/webhooks", s.handleAdminCreateWebhook)
 				adm.Delete("/webhooks/{webhookID}", s.handleAdminDeleteWebhook)
 				adm.Get("/webhooks/deliveries", s.handleAdminListWebhookDeliveries)
+
+				adm.Get("/notifications/discord", s.handleAdminGetDiscordNotifications)
+				adm.Put("/notifications/discord", s.handleAdminUpdateDiscordNotifications)
+				adm.Post("/notifications/discord/test", s.handleAdminTestDiscordNotifications)
 
 				adm.Get("/audit-logs", s.handleAdminListAuditLogs)
 			})

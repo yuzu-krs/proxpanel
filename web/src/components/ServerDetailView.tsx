@@ -30,6 +30,7 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  Clock,
   Copy,
   Download,
   FilePlus,
@@ -38,6 +39,7 @@ import {
   Globe,
   Lock,
   Play,
+  Plus,
   RefreshCw,
   RotateCw,
   Sliders,
@@ -54,6 +56,8 @@ import {
   Backup,
   FileEntry,
   ProxlaneOverview,
+  Schedule,
+  ScheduleTask,
   Server,
   ServerMember,
   ServerStats,
@@ -96,6 +100,12 @@ export function ServerDetailView({
 
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupName, setBackupName] = useState('');
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [schedName, setSchedName] = useState('毎日バックアップ');
+  const [schedCron, setSchedCron] = useState('0 4 * * *');
+  const [schedOnlineOnly, setSchedOnlineOnly] = useState(false);
+  const [schedTaskType, setSchedTaskType] = useState<'backup' | 'command' | 'power'>('backup');
+  const [schedTaskArg, setSchedTaskArg] = useState('Daily Backup');
   const [members, setMembers] = useState<ServerMember[]>([]);
   const [inviteIdent, setInviteIdent] = useState('');
   const [inviteRole, setInviteRole] = useState('operator');
@@ -183,9 +193,19 @@ export function ServerDetailView({
     }
   };
 
+  const loadSchedules = async () => {
+    try {
+      const res = await apiFetch<{ data: Schedule[] }>(`/api/v1/servers/${serverId}/schedules`);
+      setSchedules(res.data);
+    } catch (ex: any) {
+      notify(ex.message, true);
+    }
+  };
+
   useEffect(() => {
     if (tab === 'files') loadFiles('/');
     if (tab === 'backups') loadBackups();
+    if (tab === 'schedules') loadSchedules();
     if (tab === 'members') loadMembers();
   }, [tab, serverId]);
 
@@ -425,6 +445,9 @@ export function ServerDetailView({
           </Tabs.Tab>
           <Tabs.Tab value="tunnel" leftSection={<Globe size={14} />}>
             {t.tunnelSettings}
+          </Tabs.Tab>
+          <Tabs.Tab value="schedules" leftSection={<Clock size={14} />}>
+            {t.schedules}
           </Tabs.Tab>
           <Tabs.Tab value="members" leftSection={<Users size={14} />}>
             {t.subusers}
@@ -1167,6 +1190,254 @@ export function ServerDetailView({
               </Table.Tbody>
             </Table>
           </Paper>
+        </Tabs.Panel>
+
+        {/* Tab: Schedules (Cron Automation) */}
+        <Tabs.Panel value="schedules" pt="md">
+          <Stack gap="md">
+            <Paper p="md">
+              <Group justify="space-between" mb="xs">
+                <Text fw={600} size="sm">
+                  定期スケジュール登録 (Cron)
+                </Text>
+                <Group gap={6}>
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    onClick={() => {
+                      setSchedName('毎日AM4:00バックアップ');
+                      setSchedCron('0 4 * * *');
+                      setSchedTaskType('backup');
+                      setSchedTaskArg('Daily Auto Backup');
+                    }}
+                  >
+                    毎日バックアップ
+                  </Button>
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    onClick={() => {
+                      setSchedName('1時間ごとワールド保存');
+                      setSchedCron('0 * * * *');
+                      setSchedTaskType('command');
+                      setSchedTaskArg('save-all');
+                      setSchedOnlineOnly(true);
+                    }}
+                  >
+                    毎時 save-all
+                  </Button>
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    onClick={() => {
+                      setSchedName('毎日AM5:00定期再起動');
+                      setSchedCron('0 5 * * *');
+                      setSchedTaskType('power');
+                      setSchedTaskArg('restart');
+                      setSchedOnlineOnly(true);
+                    }}
+                  >
+                    毎日再起動
+                  </Button>
+                </Group>
+              </Group>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const taskPayload: ScheduleTask['payload'] =
+                    schedTaskType === 'command'
+                      ? { command: schedTaskArg }
+                      : schedTaskType === 'power'
+                        ? { action: schedTaskArg || 'restart' }
+                        : { name: schedTaskArg || 'Scheduled Backup' };
+                  try {
+                    await apiFetch(`/api/v1/servers/${srv.id}/schedules`, {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: schedName,
+                        cron_expr: schedCron,
+                        only_when_online: schedOnlineOnly,
+                        is_active: true,
+                        tasks: [
+                          {
+                            action_type: schedTaskType,
+                            payload: taskPayload,
+                            delay_seconds: 0,
+                          },
+                        ],
+                      }),
+                    });
+                    loadSchedules();
+                    notify('スケジュールを登録しました');
+                  } catch (ex: any) {
+                    notify(ex.message, true);
+                  }
+                }}
+              >
+                <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
+                  <TextInput
+                    label="スケジュール名"
+                    required
+                    value={schedName}
+                    onChange={(e) => setSchedName(e.currentTarget.value)}
+                  />
+                  <TextInput
+                    label="Cron 式 (UTC)"
+                    required
+                    placeholder="0 4 * * *"
+                    value={schedCron}
+                    onChange={(e) => setSchedCron(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
+                  <Select
+                    label="アクション種別"
+                    value={schedTaskType}
+                    onChange={(v) => {
+                      if (!v) return;
+                      const next = v as 'backup' | 'command' | 'power';
+                      setSchedTaskType(next);
+                      setSchedTaskArg(
+                        next === 'command' ? 'save-all' : next === 'power' ? 'restart' : 'Auto Backup'
+                      );
+                    }}
+                    data={[
+                      { value: 'backup', label: 'バックアップ作成' },
+                      { value: 'command', label: 'コンソールコマンド送信' },
+                      { value: 'power', label: '電源操作 (restart / stop / start)' },
+                    ]}
+                  />
+                  <TextInput
+                    label={
+                      schedTaskType === 'command'
+                        ? '実行コマンド'
+                        : schedTaskType === 'power'
+                          ? '電源アクション'
+                          : 'バックアップ名'
+                    }
+                    value={schedTaskArg}
+                    onChange={(e) => setSchedTaskArg(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
+                </SimpleGrid>
+                <Group justify="space-between" mt="sm">
+                  <Switch
+                    size="xs"
+                    label="サーバー稼働中 (running) のみ実行"
+                    checked={schedOnlineOnly}
+                    onChange={(e) => setSchedOnlineOnly(e.currentTarget.checked)}
+                  />
+                  <Button type="submit" leftSection={<Plus size={13} />}>
+                    スケジュール追加
+                  </Button>
+                </Group>
+              </form>
+            </Paper>
+
+            <Paper p={0}>
+              <Table>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>SCHEDULE</Table.Th>
+                    <Table.Th w={130}>CRON</Table.Th>
+                    <Table.Th>ACTION</Table.Th>
+                    <Table.Th w={175}>NEXT RUN</Table.Th>
+                    <Table.Th ta="right" w={150}>
+                      CONTROLS
+                    </Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {schedules.length === 0 ? (
+                    <Table.Tr>
+                      <Table.Td colSpan={5} ta="center">
+                        <Text size="xs" c="dimmed" py="sm">
+                          登録された定期スケジュールはありません
+                        </Text>
+                      </Table.Td>
+                    </Table.Tr>
+                  ) : (
+                    schedules.map((sc) => {
+                      const firstTask = sc.tasks?.[0];
+                      return (
+                        <Table.Tr key={sc.id}>
+                          <Table.Td>
+                            <Group gap={6}>
+                              <Text size="xs" fw={600}>
+                                {sc.name}
+                              </Text>
+                              {sc.only_when_online && (
+                                <Badge size="xs" color="gray" variant="outline">
+                                  ONLINE ONLY
+                                </Badge>
+                              )}
+                            </Group>
+                          </Table.Td>
+                          <Table.Td>
+                            <Code className="mono-num">{sc.cron_expr}</Code>
+                          </Table.Td>
+                          <Table.Td>
+                            {firstTask && (
+                              <Text size="xs" className="mono-num" c="dimmed">
+                                {firstTask.action_type.toUpperCase()}:{' '}
+                                {String(
+                                  firstTask.payload?.command ||
+                                    firstTask.payload?.action ||
+                                    firstTask.payload?.name ||
+                                    ''
+                                )}
+                              </Text>
+                            )}
+                          </Table.Td>
+                          <Table.Td>
+                            <Text size="xs" className="mono-num" c="dimmed">
+                              {sc.next_run_at ? formatDateTime(sc.next_run_at) : 'PAUSED'}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td ta="right">
+                            <Group gap={6} justify="flex-end">
+                              <Button
+                                size="compact-xs"
+                                variant="default"
+                                leftSection={<Play size={11} />}
+                                onClick={async () => {
+                                  try {
+                                    await apiFetch(
+                                      `/api/v1/servers/${srv.id}/schedules/${sc.id}/run`,
+                                      { method: 'POST' }
+                                    );
+                                    loadSchedules();
+                                    notify('スケジュールを即時実行しました');
+                                  } catch (ex: any) {
+                                    notify(ex.message, true);
+                                  }
+                                }}
+                              >
+                                実行
+                              </Button>
+                              <ActionIcon
+                                size="sm"
+                                color="red"
+                                variant="subtle"
+                                onClick={async () => {
+                                  await apiFetch(`/api/v1/servers/${srv.id}/schedules/${sc.id}`, {
+                                    method: 'DELETE',
+                                  });
+                                  loadSchedules();
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </ActionIcon>
+                            </Group>
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    })
+                  )}
+                </Table.Tbody>
+              </Table>
+            </Paper>
+          </Stack>
         </Tabs.Panel>
 
         {/* Tab 6: Settings & Admin Controls */}

@@ -312,4 +312,60 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 		t.Fatalf("proxlane doctor failed: status=%v err=%v", docResp.StatusCode, err)
 	}
 	_ = docResp.Body.Close()
+
+	// Step H: Verify Cron Schedule Creation + Manual Run + TOTP 2FA Lifecycle
+	schedPayload := `{"name":"Daily Backup","cron_expr":"0 4 * * *","only_when_online":false,"is_active":true,"tasks":[{"action_type":"backup","payload":{"name":"CronBackup"},"delay_seconds":0}]}`
+	schedReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/servers/"+createdSrv.ID+"/schedules", bytes.NewReader([]byte(schedPayload)))
+	schedReq.Header.Set("Content-Type", "application/json")
+	for _, ck := range cookies {
+		schedReq.AddCookie(ck)
+	}
+	schedResp, err := http.DefaultClient.Do(schedReq)
+	if err != nil || schedResp.StatusCode != http.StatusCreated {
+		t.Fatalf("create schedule failed: status=%v err=%v", schedResp.StatusCode, err)
+	}
+	_ = schedResp.Body.Close()
+
+	totpSetupReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/auth/totp/setup", nil)
+	for _, ck := range cookies {
+		totpSetupReq.AddCookie(ck)
+	}
+	totpSetupResp, err := http.DefaultClient.Do(totpSetupReq)
+	if err != nil || totpSetupResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp setup failed: status=%v err=%v", totpSetupResp.StatusCode, err)
+	}
+	var totpData struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(totpSetupResp.Body).Decode(&totpData)
+	_ = totpSetupResp.Body.Close()
+
+	code, err := security.GenerateTOTPCodeAt(totpData.Secret, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("generate totp code: %v", err)
+	}
+	totpEnReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/auth/totp/enable", bytes.NewReader([]byte(`{"code":"`+code+`"}`)))
+	totpEnReq.Header.Set("Content-Type", "application/json")
+	for _, ck := range cookies {
+		totpEnReq.AddCookie(ck)
+	}
+	totpEnResp, err := http.DefaultClient.Do(totpEnReq)
+	if err != nil || totpEnResp.StatusCode != http.StatusOK {
+		t.Fatalf("totp enable failed: status=%v err=%v", totpEnResp.StatusCode, err)
+	}
+	_ = totpEnResp.Body.Close()
+
+	// Login without TOTP code must return 401 TOTP_REQUIRED
+	loginNo2FA, _ := http.Post(panelSrv.URL+"/api/v1/auth/login", "application/json", bytes.NewReader([]byte(`{"identifier":"owner","password":"AdminPass123!"}`)))
+	if loginNo2FA.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when TOTP code omitted, got %d", loginNo2FA.StatusCode)
+	}
+	_ = loginNo2FA.Body.Close()
+
+	// Login with valid TOTP code must return 200 OK
+	loginWith2FA, _ := http.Post(panelSrv.URL+"/api/v1/auth/login", "application/json", bytes.NewReader([]byte(`{"identifier":"owner","password":"AdminPass123!","totp_code":"`+code+`"}`)))
+	if loginWith2FA.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with valid TOTP code, got %d", loginWith2FA.StatusCode)
+	}
+	_ = loginWith2FA.Body.Close()
 }

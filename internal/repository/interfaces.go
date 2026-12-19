@@ -21,6 +21,7 @@ type Store interface {
 	Templates() TemplateRepository
 	Servers() ServerRepository
 	Backups() BackupRepository
+	Schedules() ScheduleRepository
 	APIKeys() APIKeyRepository
 	Webhooks() WebhookRepository
 	AuditLogs() AuditLogRepository
@@ -122,6 +123,16 @@ type BackupRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.Backup, error)
 	ListByServer(ctx context.Context, serverID string) ([]domain.Backup, error)
 	Update(ctx context.Context, b *domain.Backup) error
+	Delete(ctx context.Context, id string) error
+}
+
+type ScheduleRepository interface {
+	Create(ctx context.Context, sc *domain.Schedule, tasks []domain.ScheduleTask) error
+	GetByID(ctx context.Context, id string) (*domain.Schedule, error)
+	ListByServer(ctx context.Context, serverID string) ([]domain.Schedule, error)
+	ListDue(ctx context.Context, now time.Time) ([]domain.Schedule, error)
+	Update(ctx context.Context, sc *domain.Schedule, tasks []domain.ScheduleTask) error
+	UpdateRunTimestamps(ctx context.Context, id string, lastRun time.Time, nextRun *time.Time) error
 	Delete(ctx context.Context, id string) error
 }
 

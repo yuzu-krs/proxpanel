@@ -8,6 +8,7 @@ import (
 
 type InstallOptions struct {
 	ServerID       string
+	TemplateSlug   string
 	DataDir        string
 	Image          string
 	Script         string
@@ -35,6 +36,7 @@ type ContainerCallbacks struct {
 type RunningInfo struct {
 	ContainerID string
 	BridgeIP    string
+	PortMap     map[int]int
 }
 
 // ContainerRuntime abstracts Docker Engine vs Mock Runtime for cross-platform development and testing.

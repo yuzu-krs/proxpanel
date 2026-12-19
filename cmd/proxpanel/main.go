@@ -214,6 +214,7 @@ func runServerProcess(
 			gw.SetLocalNodeID(localNode.ID)
 		}
 		svcContainer.ReconcileAutoStartServers(ctx)
+		svcContainer.StartBackgroundWorkers(ctx)
 		logger.Info("Proxpanel all-in-one initialized",
 			"listen", listenAddr,
 			"runtime", rt.Name(),
@@ -225,6 +226,7 @@ func runServerProcess(
 		if _, bootErr := svcContainer.Bootstrap(ctx); bootErr != nil {
 			return bootErr
 		}
+		svcContainer.StartBackgroundWorkers(ctx)
 		logger.Info("Proxpanel panel initialized", "listen", listenAddr, "db", dbPath)
 	}
 

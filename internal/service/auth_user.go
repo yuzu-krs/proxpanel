@@ -62,7 +62,7 @@ func (c *Container) InitializeSetup(ctx context.Context, in SetupInitInput, ip, 
 	return user, rawSessToken, csrfToken, nil
 }
 
-func (c *Container) Login(ctx context.Context, identifier, password, ip, ua string) (*domain.User, string, string, error) {
+func (c *Container) Login(ctx context.Context, identifier, password, totpCode, ip, ua string) (*domain.User, string, string, error) {
 	u, err := c.Store.Users().GetByEmailOrUsername(ctx, identifier)
 	if err != nil {
 		if errors.Is(err, domain.ErrNoRows) {
@@ -77,12 +77,78 @@ func (c *Container) Login(ctx context.Context, identifier, password, ip, ua stri
 		return nil, "", "", domain.ErrUnauthorized("メールアドレス/ユーザー名またはパスワードが正しくありません。")
 	}
 
+	if u.TOTPEnabled && u.TOTPSecretEnc != "" {
+		if strings.TrimSpace(totpCode) == "" {
+			return nil, "", "", domain.NewError(401, "TOTP_REQUIRED", "二要素認証（2FA）の6桁コードを入力してください。", nil)
+		}
+		plainSecret, decErr := c.Cipher.Decrypt(u.TOTPSecretEnc)
+		if decErr != nil || !security.VerifyTOTPCode(plainSecret, totpCode, domain.NowUTC()) {
+			return nil, "", "", domain.NewError(401, "TOTP_INVALID", "二要素認証コードが正しくありません。", nil)
+		}
+	}
+
 	rawSessToken, csrfToken, err := c.createSessionForUser(ctx, u.ID, ip, ua)
 	if err != nil {
 		return nil, "", "", err
 	}
 	c.RecordAudit(ctx, "user", &u.ID, u.Username, nil, "auth.login", "user", u.ID, ip, nil)
 	return u, rawSessToken, csrfToken, nil
+}
+
+func (c *Container) BeginTOTPSetup(ctx context.Context, userID string) (secret string, otpauthURI string, err error) {
+	u, err := c.Store.Users().GetByID(ctx, userID)
+	if err != nil {
+		return "", "", domain.ErrNotFound("ユーザー")
+	}
+	secret, err = security.GenerateTOTPSecret()
+	if err != nil {
+		return "", "", err
+	}
+	enc, err := c.Cipher.Encrypt(secret)
+	if err != nil {
+		return "", "", err
+	}
+	u.TOTPSecretEnc = enc
+	u.TOTPEnabled = false
+	if err := c.Store.Users().Update(ctx, u); err != nil {
+		return "", "", err
+	}
+	return secret, security.BuildTOTPAuthURI("Proxpanel", u.Email, secret), nil
+}
+
+func (c *Container) EnableTOTP(ctx context.Context, userID, code string) (*domain.User, error) {
+	u, err := c.Store.Users().GetByID(ctx, userID)
+	if err != nil {
+		return nil, domain.ErrNotFound("ユーザー")
+	}
+	if u.TOTPSecretEnc == "" {
+		return nil, domain.ErrValidation("先に TOTP セットアップを開始してください。", nil)
+	}
+	secret, err := c.Cipher.Decrypt(u.TOTPSecretEnc)
+	if err != nil || !security.VerifyTOTPCode(secret, code, domain.NowUTC()) {
+		return nil, domain.ErrValidation("確認用の6桁コードが正しくありません。", nil)
+	}
+	u.TOTPEnabled = true
+	if err := c.Store.Users().Update(ctx, u); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func (c *Container) DisableTOTP(ctx context.Context, userID, password string) (*domain.User, error) {
+	u, err := c.Store.Users().GetByID(ctx, userID)
+	if err != nil {
+		return nil, domain.ErrNotFound("ユーザー")
+	}
+	if !security.VerifyPassword(password, u.PasswordHash) {
+		return nil, domain.ErrUnauthorized("現在のパスワードが正しくありません。")
+	}
+	u.TOTPEnabled = false
+	u.TOTPSecretEnc = ""
+	if err := c.Store.Users().Update(ctx, u); err != nil {
+		return nil, err
+	}
+	return u, nil
 }
 
 func (c *Container) createSessionForUser(ctx context.Context, userID, ip, ua string) (rawToken string, csrf string, err error) {

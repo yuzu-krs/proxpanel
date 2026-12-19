@@ -155,6 +155,8 @@ export function SetupWizardView({
 export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needsTotp, setNeedsTotp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
 
@@ -165,10 +167,13 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
     try {
       const res = await apiFetch<{ user: User }>('/api/v1/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, totp_code: totpCode }),
       });
       onSuccess(res.user);
     } catch (ex: any) {
+      if (ex.code === 'TOTP_REQUIRED') {
+        setNeedsTotp(true);
+      }
       setErr(ex.message || '認証に失敗しました');
     } finally {
       setLoading(false);
@@ -195,7 +200,13 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
         </Text>
 
         {err && (
-          <Alert color="red" variant="light" icon={<AlertCircle size={15} />} mb="md" py="xs">
+          <Alert
+            color={needsTotp && !totpCode ? 'teal' : 'red'}
+            variant="light"
+            icon={<AlertCircle size={15} />}
+            mb="md"
+            py="xs"
+          >
             <Text size="xs">{err}</Text>
           </Alert>
         )}
@@ -215,6 +226,17 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
+            {needsTotp && (
+              <TextInput
+                label="二要素認証コード (6桁)"
+                placeholder="123456"
+                required
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.currentTarget.value)}
+                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', letterSpacing: '0.15em' } }}
+              />
+            )}
             <Button type="submit" fullWidth loading={loading} mt="xs">
               サインイン
             </Button>

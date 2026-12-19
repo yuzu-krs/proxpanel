@@ -28,6 +28,7 @@ type Supervisor struct {
 	tunnelsDir string
 	cliBin     string
 	cliBaseArg []string
+	caps       proxlane.StartCapabilities
 	onStatus   StatusCallback
 
 	mu      sync.Mutex
@@ -41,16 +42,60 @@ type tunnelWorker struct {
 
 func NewSupervisor(tunnelsDir, cliBin string, cliBaseArg []string, onStatus StatusCallback) *Supervisor {
 	_ = os.MkdirAll(tunnelsDir, 0o700)
+	caps := proxlane.ProbeStartCapabilities(context.Background(), cliBin, cliBaseArg)
 	return &Supervisor{
 		tunnelsDir: tunnelsDir,
 		cliBin:     cliBin,
 		cliBaseArg: cliBaseArg,
+		caps:       caps,
 		onStatus:   onStatus,
 		workers:    make(map[string]*tunnelWorker),
 	}
 }
 
-var fallbackURLRegex = regexp.MustCompile(`([a-zA-Z0-9.-]+\.proxlane\.com):([0-9]{2,5})`)
+var (
+	plainNameBracketRe = regexp.MustCompile(`\[([a-zA-Z0-9_-]+)\]`)
+	plainHTTPURLRe     = regexp.MustCompile(`(https?://[a-zA-Z0-9.-]+\.proxlane\.[a-zA-Z0-9.-]+(?::[0-9]{2,5})?)`)
+	plainHostPortRe    = regexp.MustCompile(`(?:(?:tcp|udp)://)?([a-zA-Z0-9.-]+\.proxlane\.[a-zA-Z0-9.-]+:[0-9]{2,5})`)
+)
+
+func parsePlainTunnelLine(line string, specs []nodegateway.TunnelPortSpec) (portKey, publicAddr string, ok bool) {
+	if len(specs) == 0 {
+		return "", "", false
+	}
+	if m := plainNameBracketRe.FindStringSubmatch(line); len(m) == 2 {
+		for _, sp := range specs {
+			if sp.PortKey == m[1] {
+				portKey = sp.PortKey
+				break
+			}
+		}
+	}
+	if portKey == "" {
+		portKey = specs[0].PortKey
+	}
+
+	var targetProto string
+	for _, sp := range specs {
+		if sp.PortKey == portKey {
+			targetProto = sp.Protocol
+			break
+		}
+	}
+
+	if targetProto == "http" {
+		if m := plainHTTPURLRe.FindStringSubmatch(line); len(m) == 2 {
+			return portKey, m[1], true
+		}
+	}
+	if m := plainHostPortRe.FindStringSubmatch(line); len(m) == 2 {
+		return portKey, m[1], true
+	}
+	if m := plainHTTPURLRe.FindStringSubmatch(line); len(m) == 2 {
+		return portKey, m[1], true
+	}
+	return "", "", false
+}
 
 // IsFatalTunnelError returns true for policy, quota, endpoint-reservation, and authentication errors
 // defined in Proxlane's agent-integration.md where the CLI exits with status 1 and must not be tight-loop retried.
@@ -209,15 +254,22 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 	clientName := proxlane.ClientNameForTarget(serverID)
 
 	args := append([]string{}, s.cliBaseArg...)
-	args = append(args,
-		"start",
-		"--config", cfgPath,
-		"--client-config", clientCfgPath,
-		"--client-name", clientName,
-		"--log-format", "json",
-		"--no-local-check",
-		"--no-auto-update",
-	)
+	args = append(args, "start", "--config", cfgPath)
+	if s.caps.ClientConfig {
+		args = append(args, "--client-config", clientCfgPath)
+	}
+	if s.caps.ClientName {
+		args = append(args, "--client-name", clientName)
+	}
+	if s.caps.LogFormat {
+		args = append(args, "--log-format", "json")
+	}
+	if s.caps.NoLocalCheck {
+		args = append(args, "--no-local-check")
+	}
+	if s.caps.NoAutoUpdate {
+		args = append(args, "--no-auto-update")
+	}
 
 	cmd := exec.CommandContext(ctx, s.cliBin, args...)
 	// Send SIGTERM first so Proxlane CLI closes the Relay control stream and frees active tunnel slots immediately.
@@ -259,7 +311,8 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		return true
 	}
 
-	var stderrMu sync.Mutex
+	var stateMu sync.Mutex
+	sawEvent := false
 	var lastStderr string
 	var stderrWG sync.WaitGroup
 	stderrWG.Add(1)
@@ -268,15 +321,26 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
 			txt := strings.TrimSpace(sc.Text())
-			if txt != "" {
-				stderrMu.Lock()
-				lastStderr = txt
-				stderrMu.Unlock()
+			if txt == "" {
+				continue
+			}
+			stateMu.Lock()
+			lastStderr = txt
+			stateMu.Unlock()
+			// If running an older CLI without `--log-format json`, also inspect stderr for plain-text tunnel URLs
+			if !s.caps.LogFormat {
+				if pk, addr, ok := parsePlainTunnelLine(txt, specs); ok {
+					stateMu.Lock()
+					sawEvent = true
+					stateMu.Unlock()
+					if s.onStatus != nil {
+						s.onStatus(serverID, pk, domain.TunnelStatusConnected, addr, "", "")
+					}
+				}
 			}
 		}
 	}()
 
-	sawEvent := false
 	expiredTunnels := make(map[string]struct{})
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
@@ -286,7 +350,9 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 		}
 		var ev proxlane.JSONLEvent
 		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &ev) == nil && ev.Event != "" {
+			stateMu.Lock()
 			sawEvent = true
+			stateMu.Unlock()
 			switch ev.Event {
 			case "tunnel_ready":
 				var addr string
@@ -350,13 +416,13 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 			continue
 		}
 
-		// Fallback parser for plain-text CLI output
-		if m := fallbackURLRegex.FindStringSubmatch(line); len(m) == 3 && len(specs) > 0 {
+		// Plain-text fallback parser for CLI versions without `--log-format json`
+		if pk, addr, ok := parsePlainTunnelLine(line, specs); ok {
+			stateMu.Lock()
 			sawEvent = true
-			portNum, _ := strconv.Atoi(m[2])
-			addr := fmt.Sprintf("%s:%d", m[1], portNum)
+			stateMu.Unlock()
 			if s.onStatus != nil {
-				s.onStatus(serverID, specs[0].PortKey, domain.TunnelStatusConnected, addr, "", "")
+				s.onStatus(serverID, pk, domain.TunnelStatusConnected, addr, "", "")
 			}
 		}
 	}
@@ -364,10 +430,12 @@ func (s *Supervisor) runOnce(ctx context.Context, serverID, cfgPath, token strin
 	stderrWG.Wait()
 	waitErr := cmd.Wait()
 
-	if waitErr != nil && ctx.Err() == nil && !sawEvent {
-		stderrMu.Lock()
-		errDetail := lastStderr
-		stderrMu.Unlock()
+	stateMu.Lock()
+	hadEvent := sawEvent
+	errDetail := lastStderr
+	stateMu.Unlock()
+
+	if waitErr != nil && ctx.Err() == nil && !hadEvent {
 		if errDetail == "" {
 			errDetail = waitErr.Error()
 		}

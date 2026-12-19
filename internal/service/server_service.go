@@ -594,6 +594,8 @@ func (c *Container) CreateBackup(ctx context.Context, serverID, name string) (*d
 	if err := c.Store.Backups().Update(ctx, bk); err != nil {
 		return nil, err
 	}
+	c.SendDiscordNotification(ctx, "backup.completed", "バックアップ完了",
+		fmt.Sprintf("サーバー `%s` のバックアップ `%s` が完了しました (%.2f MB)。", srv.Name, bk.Name, float64(size)/(1024*1024)), 0x12b886)
 
 	// Enforce max_backups generation limit (excluding locked backups)
 	if srv.MaxBackups > 0 {

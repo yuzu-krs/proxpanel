@@ -207,6 +207,10 @@ func (c *Container) HandleAgentEvent(ev nodegateway.AgentEvent) {
 				c.DispatchWebhookEvent(ctx, "server.install_failed", prevSrv, nil)
 			}
 		}
+		if prevSrv != nil && ev.ServerStatus == domain.ServerStatusCrashed {
+			c.SendDiscordNotification(ctx, "server.crashed", "ゲームサーバー異常終了検知",
+				"サーバー `"+prevSrv.Name+"` が異常終了（Crashed）しました。", 0xe03131)
+		}
 
 	case "tunnel.state":
 		_ = c.Store.Servers().UpdatePortTunnelRuntime(ctx, ev.ServerID, ev.PortKey, ev.TunnelStatus, ev.PublicAddress, ev.ErrorCode, ev.ErrorMessage)
@@ -232,6 +236,8 @@ func (c *Container) HandleAgentEvent(ev nodegateway.AgentEvent) {
 					"error_code":    ev.ErrorCode,
 					"error_message": ev.ErrorMessage,
 				})
+				c.SendDiscordNotification(ctx, "proxlane.alert", "Proxlane トンネルエラー",
+					"サーバー `"+srv.Name+"` ("+ev.PortKey+"): `"+ev.ErrorCode+"` "+ev.ErrorMessage, 0xe03131)
 			}
 		}
 	}

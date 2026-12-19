@@ -175,9 +175,18 @@ func (c *Container) applyRemoteOverview(ctx context.Context, cfg *domain.Proxlan
 	localPrefixes := map[string]struct{}{
 		proxlane.ClientNameForTarget("__external_api__"): {},
 	}
+	localPublicAddrs := map[string]struct{}{}
+	if extTun, err := c.Store.Proxlane().GetExternalAPITunnel(ctx); err == nil && extTun.Enabled && extTun.PublicURL != "" {
+		localPublicAddrs[extTun.PublicURL] = struct{}{}
+	}
 	if servers, err := c.Store.Servers().ListAll(ctx); err == nil {
 		for _, srv := range servers {
 			localPrefixes[proxlane.ClientNameForTarget(srv.ID)] = struct{}{}
+			for _, p := range srv.Ports {
+				if p.TunnelEnabled && p.PublicAddress != "" {
+					localPublicAddrs[p.PublicAddress] = struct{}{}
+				}
+			}
 		}
 	}
 
@@ -191,6 +200,12 @@ func (c *Container) applyRemoteOverview(ctx context.Context, cfg *domain.Proxlan
 			prefix = prefix[:slash]
 		}
 		_, isLocal := localPrefixes[prefix]
+		if !isLocal && prefix == "" {
+			cleanAddr := strings.TrimPrefix(strings.TrimPrefix(at.PublicURL, "tcp://"), "udp://")
+			if _, ok := localPublicAddrs[cleanAddr]; ok {
+				isLocal = true
+			}
+		}
 		if !isLocal {
 			extTotal++
 			if proto != "" {

@@ -206,22 +206,31 @@ export function App() {
             </Group>
           </Group>
 
-          <Group gap="xs">
-            {proxlane?.configured && (
-              <Badge variant="outline" color="teal" className="mono-num" visibleFrom="xs">
+          <Group gap={6} align="center">
+            {proxlane?.configured && page !== 'dashboard' && (
+              <Badge
+                variant="outline"
+                color="teal"
+                className="mono-num"
+                visibleFrom="xs"
+                h={26}
+                styles={{ root: { display: 'flex', alignItems: 'center' } }}
+              >
                 {proxlane.plan_name.toUpperCase()} · {tr(lang, 'トンネル', 'TUNNELS')}{' '}
                 {proxlane.used_tunnels_total}/{proxlane.max_tunnels}
               </Badge>
             )}
             <Button
               size="compact-xs"
+              h={26}
+              px={8}
               variant="default"
               className="mono-num"
               onClick={toggleLang}
             >
               {lang.toUpperCase()}
             </Button>
-            <ActionIcon size="sm" onClick={() => toggleColorScheme()}>
+            <ActionIcon size={26} variant="default" onClick={() => toggleColorScheme()}>
               {colorScheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
             </ActionIcon>
           </Group>

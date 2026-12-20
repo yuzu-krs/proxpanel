@@ -176,108 +176,132 @@ export function DashboardView({
       ? Math.min(100, Math.round((proxlane.used_tunnels_total / proxlane.max_tunnels) * 100))
       : 0;
 
+  const resTotalMax = proxlane
+    ? proxlane.max_reserved_http + proxlane.max_reserved_tcp + proxlane.max_reserved_udp
+    : 0;
+  const resTotalUsed = proxlane
+    ? proxlane.assigned_reserved_http + proxlane.assigned_reserved_tcp + proxlane.assigned_reserved_udp
+    : 0;
+  const resPct = resTotalMax > 0 ? Math.min(100, Math.round((resTotalUsed / resTotalMax) * 100)) : 0;
+
   return (
     <Stack gap="md">
       {/* Unified Proxlane Telemetry & Settings Strip */}
       {proxlane && (
-        <Paper p="sm">
+        <Paper px="md" py="sm">
           {proxlane.configured ? (
-            <Stack gap="xs">
-              <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
-                <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md" style={{ flex: 1 }}>
-                  <Box>
-                    <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                      Proxlane {t.plan}
+            <Group justify="space-between" align="center" wrap="wrap" gap="md">
+              <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="lg" style={{ flex: 1 }}>
+                {/* Col 1: Plan */}
+                <Box>
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
+                    Proxlane {t.plan}
+                  </Text>
+                  <Group gap={6} h={22} mt={4} wrap="nowrap">
+                    <Text className="mono-num" fw={700} size="sm" tt="uppercase" lh={1}>
+                      {proxlane.plan_name}
                     </Text>
-                    <Group gap={6} mt={4}>
-                      <Text className="mono-num" fw={700} size="sm" tt="uppercase">
-                        {proxlane.plan_name}
-                      </Text>
-                      <Badge
-                        size="xs"
-                        color={proxlane.udp_allowed ? 'teal' : 'gray'}
-                        variant="outline"
-                      >
-                        {proxlane.udp_allowed ? 'TCP + UDP' : tr(lang, 'TCPのみ', 'TCP ONLY')}
+                    <Badge
+                      size="xs"
+                      color={proxlane.udp_allowed ? 'teal' : 'gray'}
+                      variant="outline"
+                    >
+                      {proxlane.udp_allowed ? 'TCP + UDP' : tr(lang, 'TCPのみ', 'TCP ONLY')}
+                    </Badge>
+                    {proxlane.sync_status === 'degraded' && (
+                      <Badge size="xs" color="yellow" variant="outline">
+                        {tr(lang, 'キャッシュ', 'CACHED')}
                       </Badge>
-                      {proxlane.sync_status === 'degraded' && (
-                        <Badge size="xs" color="yellow" variant="outline">
-                          {tr(lang, 'キャッシュ', 'CACHED')}
-                        </Badge>
-                      )}
-                    </Group>
-                  </Box>
+                    )}
+                  </Group>
+                  <Progress value={100} size={4} mt={6} color="teal" />
+                </Box>
 
-                  <Box>
-                    <Group justify="space-between" mb={4}>
-                      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                        {t.tunnelUsage}
-                      </Text>
-                      <Text className="mono-num" size="xs" fw={600}>
-                        {proxlane.used_tunnels_total} / {proxlane.max_tunnels} ({t.availableSlots}:{' '}
-                        {proxlane.available_tunnels}
-                        {proxlane.external_active_tunnels > 0
-                          ? ` · ${tr(lang, '他端末', 'ext')} ${proxlane.external_active_tunnels}`
-                          : ''}
-                        )
-                      </Text>
-                    </Group>
-                    <Progress
-                      value={slotPct}
-                      size="sm"
-                      color={proxlane.available_tunnels === 0 ? 'yellow' : 'teal'}
-                    />
-                  </Box>
-
-                  <Box>
-                    <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                      {t.reservedSlots}
+                {/* Col 2: Tunnel Usage */}
+                <Box>
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
+                    {t.tunnelUsage}
+                  </Text>
+                  <Group gap={6} h={22} mt={4} wrap="nowrap">
+                    <Text className="mono-num" size="sm" fw={700} lh={1}>
+                      {proxlane.used_tunnels_total} / {proxlane.max_tunnels}
                     </Text>
-                    <Text className="mono-num" fw={600} size="xs" mt={6}>
+                    <Text className="mono-num" size="xs" c="dimmed" lh={1} truncate>
+                      ({t.availableSlots} {proxlane.available_tunnels}
+                      {proxlane.external_active_tunnels > 0
+                        ? ` · ${tr(lang, '他', 'ext')} ${proxlane.external_active_tunnels}`
+                        : ''}
+                      )
+                    </Text>
+                  </Group>
+                  <Progress
+                    value={slotPct}
+                    size={4}
+                    mt={6}
+                    color={proxlane.available_tunnels === 0 ? 'yellow' : 'teal'}
+                  />
+                </Box>
+
+                {/* Col 3: Reserved Slots */}
+                <Box>
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
+                    {t.reservedSlots}
+                  </Text>
+                  <Group gap={4} h={22} mt={4} wrap="nowrap">
+                    <Text className="mono-num" fw={700} size="xs" lh={1} truncate>
                       HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
                       {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
                       {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
                     </Text>
-                  </Box>
-
-                  <Box>
-                    <Group justify="space-between" mb={4}>
-                      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                        {t.bandwidth}
-                      </Text>
-                      <Text className="mono-num" size="xs" fw={600}>
-                        {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
-                        {formatBytes(proxlane.bandwidth_limit_bytes)}
-                      </Text>
-                    </Group>
-                    <Progress value={bwPct} size="sm" color={bwPct >= 80 ? 'yellow' : 'teal'} />
-                  </Box>
-                </SimpleGrid>
-
-                {isAdmin && (
-                  <Group gap={6} wrap="nowrap">
-                    <Tooltip label={tr(lang, '枠・予約ポートを同期', 'Sync Quota & Endpoints')}>
-                      <ActionIcon
-                        variant="default"
-                        size="md"
-                        loading={syncing}
-                        onClick={syncProxlane}
-                      >
-                        <RefreshCw size={13} />
-                      </ActionIcon>
-                    </Tooltip>
-                    <Button
-                      size="xs"
-                      variant="default"
-                      leftSection={<Settings size={13} />}
-                      onClick={() => setShowProxlaneModal(true)}
-                    >
-                      {tr(lang, 'Proxlane 設定', 'Proxlane Settings')}
-                    </Button>
                   </Group>
-                )}
-              </Group>
-            </Stack>
+                  <Progress value={resPct} size={4} mt={6} color="teal" />
+                </Box>
+
+                {/* Col 4: Monthly Bandwidth */}
+                <Box>
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
+                    {t.bandwidth}
+                  </Text>
+                  <Group gap={6} h={22} mt={4} wrap="nowrap">
+                    <Text className="mono-num" size="sm" fw={700} lh={1} truncate>
+                      {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
+                      {formatBytes(proxlane.bandwidth_limit_bytes)}
+                    </Text>
+                  </Group>
+                  <Progress
+                    value={bwPct}
+                    size={4}
+                    mt={6}
+                    color={bwPct >= 80 ? 'yellow' : 'teal'}
+                  />
+                </Box>
+              </SimpleGrid>
+
+              {isAdmin && (
+                <Group gap={6} wrap="nowrap">
+                  <Divider orientation="vertical" h={34} mr={4} visibleFrom="md" />
+                  <Tooltip label={tr(lang, '枠・予約ポートを同期', 'Sync Quota & Endpoints')}>
+                    <ActionIcon
+                      variant="default"
+                      size={30}
+                      loading={syncing}
+                      onClick={syncProxlane}
+                    >
+                      <RefreshCw size={13} />
+                    </ActionIcon>
+                  </Tooltip>
+                  <Button
+                    size="xs"
+                    h={30}
+                    variant="default"
+                    leftSection={<Settings size={13} />}
+                    onClick={() => setShowProxlaneModal(true)}
+                  >
+                    {tr(lang, 'Proxlane 設定', 'Proxlane Settings')}
+                  </Button>
+                </Group>
+              )}
+            </Group>
           ) : (
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Group gap="xs">

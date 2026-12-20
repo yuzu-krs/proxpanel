@@ -38,7 +38,11 @@ import { apiFetch } from './api';
 import { ProxlaneOverview, Server, User } from './types';
 import { dict, Lang, tr } from './i18n';
 import { LoginView, SetupWizardView } from './components/AuthViews';
-import { CreateServerModal, DashboardView } from './components/DashboardAndWizard';
+import {
+  CreateServerModal,
+  DashboardView,
+  ProxlaneSettingsModal,
+} from './components/DashboardAndWizard';
 import { ServerDetailView } from './components/ServerDetailView';
 import {
   AuditLogsAdminView,
@@ -77,6 +81,7 @@ export function App() {
   const [page, setPage] = useState<NavPage>('dashboard');
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showProxlaneModal, setShowProxlaneModal] = useState(false);
 
   const [proxlane, setProxlane] = useState<ProxlaneOverview | null>(null);
   const [servers, setServers] = useState<Server[]>([]);
@@ -309,6 +314,7 @@ export function App() {
                 setPage('server-detail');
               }}
               onOpenCreate={() => setShowCreateModal(true)}
+              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               onRefresh={refreshData}
               notify={notify}
             />
@@ -338,7 +344,7 @@ export function App() {
             <IntegrationsAdminView
               lang={lang}
               proxlane={proxlane}
-              onRefreshProxlane={refreshData}
+              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               notify={notify}
             />
           )}
@@ -562,6 +568,17 @@ export function App() {
             setPage('server-detail');
             notify(tr(lang, 'プロビジョニングを開始しました', 'Server provisioning started'));
           }}
+        />
+      )}
+
+      {showProxlaneModal && isAdmin && (
+        <ProxlaneSettingsModal
+          lang={lang}
+          user={user}
+          proxlane={proxlane}
+          onClose={() => setShowProxlaneModal(false)}
+          onRefresh={refreshData}
+          notify={notify}
         />
       )}
     </AppShell>

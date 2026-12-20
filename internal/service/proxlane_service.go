@@ -69,9 +69,7 @@ func (c *Container) GetProxlaneOverview(ctx context.Context, includeAdminDetails
 	if includeAdminDetails {
 		ov.TokenMasked = cfg.TokenMasked
 		if extTun, err := c.Store.Proxlane().GetExternalAPITunnel(ctx); err == nil {
-			if c.Cfg.ExternalAPIListen != "" {
-				extTun.LocalListenAddr = c.Cfg.ExternalAPIListen
-			}
+			extTun.LocalListenAddr = c.resolveControlPlaneListenAddr(extTun.TargetSurface)
 			ov.ExternalAPITunnel = extTun
 		}
 		ov.ActiveSessions = c.collectTunnelSessions(ctx, cfg, ov.ExternalAPITunnel)
@@ -95,16 +93,21 @@ func (c *Container) collectTunnelSessions(ctx context.Context, cfg *domain.Proxl
 	if extTun != nil && extTun.Enabled {
 		prof := proxlane.ClientNameForTarget("__external_api__") + "/external-api"
 		rt := relayByProfile[prof]
+		targetName := "External Provisioning API (/api/external/v1)"
+		if extTun.TargetSurface == "full_panel" {
+			targetName = "Proxpanel Web Panel (Web UI + API)"
+		}
 		sessions = append(sessions, domain.ActiveTunnelSession{
 			Kind:          "external_api",
 			TargetID:      "__external_api__",
-			TargetName:    "External Provisioning API (/api/external/v1)",
+			TargetName:    targetName,
 			PortKey:       "external-api",
 			ProfileName:   prof,
 			RelayTunnelID: rt.ID,
 			Protocol:      "http",
 			LocalTarget:   extTun.LocalListenAddr,
 			Mode:          extTun.AssignmentMode,
+			ExpiresIn:     extTun.ExpiresIn,
 			Status:        extTun.TunnelStatus,
 			PublicAddress: extTun.PublicURL,
 			ErrorMessage:  extTun.LastErrorMessage,
@@ -417,18 +420,62 @@ func (c *Container) DeleteProxlaneEndpoint(ctx context.Context, id string) error
 	return c.Store.Proxlane().DeleteReservedEndpoint(ctx, id)
 }
 
-// --- Dedicated External API Proxlane HTTP Tunnel ---
+// --- Control-Plane Proxlane HTTP Tunnel (Off | External API :8081 | Full Web Panel :8080) ---
 
 type UpdateExternalAPITunnelInput struct {
 	Enabled            bool    `json:"enabled"`
-	AssignmentMode     string  `json:"assignment_mode"` // dynamic | reserved
+	TargetSurface      string  `json:"target_surface,omitempty"` // off | external_api | full_panel
+	AssignmentMode     string  `json:"assignment_mode"`          // dynamic | reserved
 	ReservedEndpointID *string `json:"reserved_endpoint_id,omitempty"`
+	ExpiresIn          string  `json:"expires_in,omitempty"`
+}
+
+func (c *Container) resolveControlPlaneListenAddr(surface string) string {
+	if surface == "full_panel" {
+		raw := strings.TrimSpace(c.Cfg.PanelListen)
+		if raw == "" {
+			return "127.0.0.1:8080"
+		}
+		if strings.HasPrefix(raw, ":") {
+			return "127.0.0.1" + raw
+		}
+		host, portStr, err := net.SplitHostPort(raw)
+		if err == nil && (host == "" || host == "0.0.0.0" || host == "::") {
+			return net.JoinHostPort("127.0.0.1", portStr)
+		}
+		return raw
+	}
+	raw := strings.TrimSpace(c.Cfg.ExternalAPIListen)
+	if raw == "" {
+		return "127.0.0.1:8081"
+	}
+	if strings.HasPrefix(raw, ":") {
+		return "127.0.0.1" + raw
+	}
+	return raw
 }
 
 func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExternalAPITunnelInput) (*domain.ExternalAPITunnel, error) {
-	listenAddr := c.Cfg.ExternalAPIListen
-	if listenAddr == "" {
-		listenAddr = "127.0.0.1:8081"
+	rawSurface := strings.ToLower(strings.TrimSpace(in.TargetSurface))
+	enabled := in.Enabled
+	surface := "external_api"
+	switch rawSurface {
+	case "off":
+		enabled = false
+	case "full_panel":
+		surface = "full_panel"
+	case "external_api":
+		surface = "external_api"
+	}
+
+	if exp := strings.TrimSpace(in.ExpiresIn); exp != "" {
+		switch exp {
+		case "1h", "3h", "6h", "12h", "24h", "3d", "7d":
+		default:
+			if d, err := time.ParseDuration(exp); err != nil || d < time.Minute || d > 7*24*time.Hour {
+				return nil, domain.ErrValidation("公開期限は 1m〜7d の範囲（例: 1h, 24h, 7d）で指定してください。", nil)
+			}
+		}
 	}
 
 	mode := strings.ToLower(strings.TrimSpace(in.AssignmentMode))
@@ -436,16 +483,30 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 		mode = "dynamic"
 	}
 
+	listenAddr := c.resolveControlPlaneListenAddr(surface)
+
 	err := c.Store.WithTx(ctx, func(tx repository.Store) error {
 		cur, err := tx.Proxlane().GetExternalAPITunnel(ctx)
 		if err != nil {
 			return err
 		}
-		cur.Enabled = in.Enabled
-		cur.AssignmentMode = mode
-		cur.LocalListenAddr = listenAddr
+		prevSurface := cur.TargetSurface
+		if rawSurface != "" && rawSurface != "off" {
+			cur.TargetSurface = surface
+		} else if cur.TargetSurface == "" {
+			cur.TargetSurface = "external_api"
+		}
+		listenAddr = c.resolveControlPlaneListenAddr(cur.TargetSurface)
 
-		if in.Enabled {
+		cur.Enabled = enabled
+		cur.AssignmentMode = mode
+		cur.ExpiresIn = strings.TrimSpace(in.ExpiresIn)
+		cur.LocalListenAddr = listenAddr
+		if prevSurface != cur.TargetSurface {
+			cur.PublicURL = ""
+		}
+
+		if enabled {
 			pseudoPorts := []domain.ServerPort{{Protocol: "http", TunnelEnabled: true}}
 			if err := c.validateTunnelQuotaTx(ctx, tx, "__external_api__", pseudoPorts); err != nil {
 				return err
@@ -458,7 +519,7 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 						return domain.ErrNotFound("予約HTTPエンドポイント")
 					}
 					if ep.Protocol != "http" {
-						return domain.ErrValidation("外部APIトンネルには HTTP プロトコルの予約エンドポイントを指定してください。", nil)
+						return domain.ErrValidation("パネル・外部API公開には HTTP プロトコルの予約エンドポイントを指定してください。", nil)
 					}
 					if ep.AssignedServerID != nil && *ep.AssignedServerID != "__external_api__" {
 						return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "この予約エンドポイントは既に使用中です。", nil)
@@ -494,7 +555,11 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 	}
 
 	c.ReconcileExternalAPITunnel(ctx)
-	return c.Store.Proxlane().GetExternalAPITunnel(ctx)
+	out, err := c.Store.Proxlane().GetExternalAPITunnel(ctx)
+	if err == nil && out != nil {
+		out.LocalListenAddr = c.resolveControlPlaneListenAddr(out.TargetSurface)
+	}
+	return out, err
 }
 
 func (c *Container) ReconcileExternalAPITunnel(ctx context.Context) {
@@ -508,23 +573,25 @@ func (c *Container) ReconcileExternalAPITunnel(ctx context.Context) {
 		return
 	}
 
-	listenAddr := c.Cfg.ExternalAPIListen
-	if listenAddr == "" {
-		listenAddr = extTun.LocalListenAddr
-	}
+	listenAddr := c.resolveControlPlaneListenAddr(extTun.TargetSurface)
 	host, portStr, splitErr := net.SplitHostPort(listenAddr)
 	if splitErr != nil || host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
 	portNum, _ := strconv.Atoi(portStr)
 	if portNum <= 0 {
-		portNum = 8081
+		if extTun.TargetSurface == "full_panel" {
+			portNum = 8080
+		} else {
+			portNum = 8081
+		}
 	}
 
 	spec := nodegateway.TunnelPortSpec{
 		PortKey:       "external-api",
 		Protocol:      "http",
 		ContainerPort: portNum,
+		ExpiresIn:     extTun.ExpiresIn,
 		Enabled:       true,
 	}
 	if extTun.AssignmentMode == "reserved" && extTun.ReservedEndpointID != nil {
@@ -642,18 +709,22 @@ func (c *Container) RunProxlaneDoctor(ctx context.Context) (*domain.ProxlaneDoct
 			extDetail := "Disabled (LAN / private access only)"
 			extSt := "pass"
 			if ov.ExternalAPITunnel.Enabled {
+				surfLabel := "External API Only"
+				if ov.ExternalAPITunnel.TargetSurface == "full_panel" {
+					surfLabel = "Full Web Panel"
+				}
 				if ov.ExternalAPITunnel.TunnelStatus == domain.TunnelStatusConnected {
-					extDetail = "Connected (" + ov.ExternalAPITunnel.PublicURL + " -> " + ov.ExternalAPITunnel.LocalListenAddr + ")"
+					extDetail = fmt.Sprintf("Connected [%s] (%s -> %s)", surfLabel, ov.ExternalAPITunnel.PublicURL, ov.ExternalAPITunnel.LocalListenAddr)
 				} else if ov.ExternalAPITunnel.TunnelStatus == domain.TunnelStatusError {
 					extSt = "fail"
 					rep.SummaryStatus = "error"
 					extDetail = "Error: " + ov.ExternalAPITunnel.LastErrorMessage
 				} else {
-					extDetail = "State: " + ov.ExternalAPITunnel.TunnelStatus
+					extDetail = fmt.Sprintf("State [%s]: %s", surfLabel, ov.ExternalAPITunnel.TunnelStatus)
 				}
 			}
 			rep.Checks = append(rep.Checks, domain.ProxlaneDoctorCheck{
-				Name:   "External Provisioning API Tunnel",
+				Name:   "Control-Plane HTTP Tunnel",
 				Status: extSt,
 				Detail: extDetail,
 			})

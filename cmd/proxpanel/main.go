@@ -205,6 +205,7 @@ func runServerProcess(
 			AllInOne:           allInOne,
 			MockProxlane:       mockPx,
 			ProxlaneCLIVersion: cliVersion,
+			PanelListen:        listenAddr,
 			ExternalAPIListen:  extListenAddr,
 		},
 		store,

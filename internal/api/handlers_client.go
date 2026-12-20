@@ -15,13 +15,14 @@ import (
 )
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	isSecure := r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
+		Secure:   isSecure,
 		MaxAge:   7 * 24 * 3600,
 	})
 }
@@ -229,8 +230,10 @@ func (s *Server) handleUpdateExternalAPITunnel(w http.ResponseWriter, r *http.Re
 	}
 	u := currentUser(r)
 	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, nil, "proxlane.external_api_tunnel", "proxlane", "external_api", clientIP(r), map[string]any{
-		"enabled": in.Enabled,
-		"mode":    in.AssignmentMode,
+		"enabled":    tun.Enabled,
+		"surface":    tun.TargetSurface,
+		"mode":       tun.AssignmentMode,
+		"expires_in": tun.ExpiresIn,
 	})
 	ov, _ := s.svc.GetProxlaneOverview(r.Context(), true)
 	writeJSON(w, http.StatusOK, map[string]any{

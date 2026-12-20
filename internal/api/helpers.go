@@ -35,10 +35,19 @@ func currentExternalKey(r *http.Request) *domain.ExternalAPIKey {
 
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
+	if err != nil || host == "" {
+		host = strings.TrimSpace(r.RemoteAddr)
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	// Trust X-Forwarded-For ONLY when delivered via the local loopback Proxlane relay agent
+	if parsed := net.ParseIP(host); parsed != nil && parsed.IsLoopback() {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if net.ParseIP(first) != nil {
+				return first
+			}
+		}
+	}
+	return host
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

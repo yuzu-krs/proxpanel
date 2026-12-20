@@ -261,12 +261,12 @@ export function UsersAdminView({
 export function IntegrationsAdminView({
   lang = 'ja',
   proxlane,
-  onRefreshProxlane,
+  onOpenProxlaneSettings,
   notify,
 }: {
   lang?: Lang;
   proxlane: ProxlaneOverview | null;
-  onRefreshProxlane: () => void;
+  onOpenProxlaneSettings: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const [subTab, setSubTab] = useState<string>('api');
@@ -303,41 +303,6 @@ export function IntegrationsAdminView({
   const [testingDiscord, setTestingDiscord] = useState(false);
 
   const extTunnel = proxlane?.external_api_tunnel;
-  const httpEndpoints = (proxlane?.reserved_endpoints || []).filter(
-    (ep) =>
-      ep.protocol === 'http' &&
-      (!ep.assigned_server_id || ep.assigned_server_id === '__external_api__')
-  );
-
-  const updateExtTunnel = async (
-    enabled: boolean,
-    mode: 'dynamic' | 'reserved',
-    resEpId?: string
-  ) => {
-    try {
-      await apiFetch('/api/v1/admin/proxlane/external-tunnel', {
-        method: 'PUT',
-        body: JSON.stringify({
-          enabled,
-          assignment_mode: mode,
-          reserved_endpoint_id: mode === 'reserved' ? resEpId : undefined,
-        }),
-      });
-      onRefreshProxlane();
-      setTimeout(onRefreshProxlane, 600);
-      notify(
-        enabled
-          ? tr(
-              lang,
-              '外部API用 Proxlane トンネルを有効化しました',
-              'Enabled dedicated Proxlane tunnel for External API'
-            )
-          : tr(lang, '外部API用トンネルを停止しました', 'Stopped External API tunnel')
-      );
-    } catch (ex: any) {
-      notify(ex.message, true);
-    }
-  };
 
   const loadAll = () => {
     apiFetch<{ data: ExternalAPIKey[]; available_scopes: string[] }>(
@@ -400,168 +365,67 @@ export function IntegrationsAdminView({
       <Tabs value={subTab} onChange={(v) => v && setSubTab(v)}>
         <Tabs.List>
           <Tabs.Tab value="api" leftSection={<KeyRound size={14} />}>
-            {tr(lang, 'API キー・外部公開トンネル', 'API Keys & Public Tunnel')}
+            {tr(lang, 'API キー・トークン管理', 'API Keys & Tokens')}
           </Tabs.Tab>
           <Tabs.Tab value="notifications" leftSection={<Bell size={14} />}>
             {tr(lang, 'Discord・Webhook 通知', 'Discord & Webhooks')}
           </Tabs.Tab>
         </Tabs.List>
 
-        {/* Sub-tab 1: API Keys & External Tunnel */}
+        {/* Sub-tab 1: API Keys & Tokens */}
         <Tabs.Panel value="api" pt="md">
           <Stack gap="md">
-            {/* Dedicated Proxlane HTTP Tunnel for External API */}
-            <Paper p="md">
-              <Group justify="space-between" wrap="wrap" mb="xs">
+            {/* Compact 1-Row Endpoint Status Link (Actual config lives in Proxlane Settings Modal) */}
+            <Paper p="sm">
+              <Group justify="space-between" wrap="wrap" gap="xs">
                 <Group gap="xs">
-                  <Globe size={16} color="var(--mantine-color-teal-5)" />
-                  <Text fw={600} size="sm">
-                    {tr(
-                      lang,
-                      'Proxlane 外部 API 専用公開トンネル（管理画面非露出・隔離ポート）',
-                      'Dedicated Proxlane External API Tunnel (Isolated Listener)'
-                    )}
+                  <Globe size={15} color="var(--mantine-color-teal-5)" />
+                  <Text size="xs" fw={600}>
+                    {tr(lang, '外部プロビジョニング API エンドポイント:', 'External API Endpoint:')}
                   </Text>
-                  {extTunnel && <TunnelStatusTag status={extTunnel.tunnel_status} lang={lang} />}
+                  {extTunnel?.enabled ? (
+                    <>
+                      <Code className="mono-num">
+                        {extTunnel.public_url
+                          ? `${extTunnel.public_url}/api/external/v1`
+                          : tr(lang, '割当中...', 'allocating...')}
+                      </Code>
+                      <TunnelStatusTag status={extTunnel.tunnel_status} lang={lang} />
+                      <Badge size="xs" color="gray" variant="outline">
+                        {extTunnel.target_surface === 'full_panel'
+                          ? tr(lang, 'パネル全体公開中', 'Full Panel Mode')
+                          : tr(lang, '外部APIのみ公開', 'API-Only Mode')}
+                      </Badge>
+                    </>
+                  ) : (
+                    <Badge size="xs" color="gray" variant="outline">
+                      {tr(lang, 'LAN内のみ (127.0.0.1:8081)', 'LAN Only (127.0.0.1:8081)')}
+                    </Badge>
+                  )}
                 </Group>
 
-                <Switch
-                  size="xs"
-                  label={tr(
-                    lang,
-                    'Proxlane HTTP 公開 ON (1枠使用)',
-                    'Publish via Proxlane HTTP (1 slot)'
+                <Group gap={6}>
+                  {extTunnel?.enabled && extTunnel.public_url && (
+                    <CopyButton value={`${extTunnel.public_url}/api/external/v1`}>
+                      {({ copied, copy }) => (
+                        <Button
+                          size="compact-xs"
+                          variant="light"
+                          leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                          onClick={copy}
+                        >
+                          {copied
+                            ? tr(lang, 'コピー済み', 'Copied')
+                            : tr(lang, 'ベースURLコピー', 'Copy Base URL')}
+                        </Button>
+                      )}
+                    </CopyButton>
                   )}
-                  disabled={!proxlane?.configured}
-                  checked={Boolean(extTunnel?.enabled)}
-                  onChange={(ev) =>
-                    updateExtTunnel(
-                      ev.currentTarget.checked,
-                      extTunnel?.assignment_mode || 'reserved',
-                      extTunnel?.reserved_endpoint_id
-                    )
-                  }
-                />
+                  <Button size="compact-xs" variant="default" onClick={onOpenProxlaneSettings}>
+                    {tr(lang, '公開モード設定', 'Configure Tunnel')}
+                  </Button>
+                </Group>
               </Group>
-
-              <Text size="xs" c="dimmed" mb="sm">
-                {lang === 'ja' ? (
-                  <>
-                    管理コンソール（Web UI）は LAN 内に閉じたまま、
-                    <Code className="mono-num">
-                      {extTunnel?.local_listen_addr || '127.0.0.1:8081'}
-                    </Code>{' '}
-                    で待受する <Code>/api/external/v1/*</Code> のみを Proxlane HTTPS トンネルで外部契約サイトへ安全に公開します。
-                  </>
-                ) : (
-                  <>
-                    Keeps the Admin Web UI private on your LAN while securely exposing only{' '}
-                    <Code>/api/external/v1/*</Code> on{' '}
-                    <Code className="mono-num">
-                      {extTunnel?.local_listen_addr || '127.0.0.1:8081'}
-                    </Code>{' '}
-                    over Proxlane HTTPS.
-                  </>
-                )}
-              </Text>
-
-              {proxlane?.configured ? (
-                <Stack gap="xs">
-                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-                    <SegmentedControl
-                      size="xs"
-                      value={extTunnel?.assignment_mode || 'reserved'}
-                      onChange={(v) =>
-                        updateExtTunnel(
-                          Boolean(extTunnel?.enabled),
-                          v as 'dynamic' | 'reserved',
-                          extTunnel?.reserved_endpoint_id
-                        )
-                      }
-                      data={[
-                        {
-                          value: 'reserved',
-                          label: tr(
-                            lang,
-                            '予約 HTTP ホスト (推奨・URL固定)',
-                            'Reserved HTTP Host (Recommended)'
-                          ),
-                        },
-                        {
-                          value: 'dynamic',
-                          label: tr(lang, '動的 HTTPS URL', 'Dynamic HTTPS URL'),
-                        },
-                      ]}
-                    />
-
-                    {(extTunnel?.assignment_mode || 'reserved') === 'reserved' && (
-                      <Select
-                        placeholder={tr(
-                          lang,
-                          `空きHTTP予約枠から自動選択 (${httpEndpoints.length} 件)`,
-                          `Auto-select free HTTP endpoint (${httpEndpoints.length} available)`
-                        )}
-                        value={extTunnel?.reserved_endpoint_id || ''}
-                        onChange={(v) =>
-                          updateExtTunnel(Boolean(extTunnel?.enabled), 'reserved', v || undefined)
-                        }
-                        data={httpEndpoints.map((ep) => ({
-                          value: ep.id,
-                          label: `https://${ep.public_host}`,
-                        }))}
-                      />
-                    )}
-                  </SimpleGrid>
-
-                  {extTunnel?.enabled && (
-                    <Paper p="xs">
-                      <Group justify="space-between" wrap="wrap" gap="xs">
-                        <Group gap="xs">
-                          <Text size="xs" c="dimmed" fw={600}>
-                            {tr(lang, '外部公開ベースURL:', 'EXTERNAL BASE URL:')}
-                          </Text>
-                          <Code className="mono-num">
-                            {extTunnel.public_url
-                              ? `${extTunnel.public_url}/api/external/v1`
-                              : tr(
-                                  lang,
-                                  'HTTPS エンドポイント割当中...',
-                                  'allocating https endpoint...'
-                                )}
-                          </Code>
-                        </Group>
-
-                        {extTunnel.public_url && (
-                          <CopyButton value={`${extTunnel.public_url}/api/external/v1`}>
-                            {({ copied, copy }) => (
-                              <Button
-                                size="compact-xs"
-                                variant="light"
-                                leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                                onClick={copy}
-                              >
-                                {copied
-                                  ? tr(lang, 'コピーしました', 'Copied')
-                                  : tr(lang, 'ベースURLをコピー', 'Copy Base URL')}
-                              </Button>
-                            )}
-                          </CopyButton>
-                        )}
-                      </Group>
-                    </Paper>
-                  )}
-                </Stack>
-              ) : (
-                <Alert color="yellow" variant="light" py="xs">
-                  <Text size="xs">
-                    {tr(
-                      lang,
-                      'Proxlane Automation Token が未設定です。「サーバー一覧」上部の Proxlane 設定からトークンを登録すると有効化できます。',
-                      'Proxlane Automation Token is not configured. Configure it from the Proxlane bar on the Servers page.'
-                    )}
-                  </Text>
-                </Alert>
-              )}
             </Paper>
 
             {/* Application API Keys */}

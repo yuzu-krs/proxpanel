@@ -105,6 +105,7 @@ export function DashboardView({
   servers,
   onSelectServer,
   onOpenCreate,
+  onOpenProxlaneSettings,
   onRefresh,
   notify,
 }: {
@@ -114,12 +115,12 @@ export function DashboardView({
   servers: Server[];
   onSelectServer: (id: string) => void;
   onOpenCreate: () => void;
+  onOpenProxlaneSettings: () => void;
   onRefresh: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const t = dict[lang];
   const isAdmin = user.global_role === 'admin';
-  const [showProxlaneModal, setShowProxlaneModal] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   const quickPower = async (e: React.MouseEvent, srvId: string, action: string) => {
@@ -280,6 +281,50 @@ export function DashboardView({
               {isAdmin && (
                 <Group gap={6} wrap="nowrap">
                   <Divider orientation="vertical" h={34} mr={4} visibleFrom="md" />
+                  {proxlane.external_api_tunnel?.enabled && (
+                    <Group gap={4} wrap="nowrap" visibleFrom="lg">
+                      <Badge
+                        size="sm"
+                        h={30}
+                        color={
+                          proxlane.external_api_tunnel.target_surface === 'full_panel'
+                            ? 'cyan'
+                            : 'teal'
+                        }
+                        variant="light"
+                        styles={{ root: { display: 'flex', alignItems: 'center' } }}
+                      >
+                        {proxlane.external_api_tunnel.target_surface === 'full_panel'
+                          ? tr(lang, 'パネル公開中', 'PANEL PUBLIC')
+                          : tr(lang, 'API公開中', 'API PUBLIC')}
+                      </Badge>
+                      {proxlane.external_api_tunnel.public_url && (
+                        <CopyButton
+                          value={
+                            proxlane.external_api_tunnel.target_surface === 'full_panel'
+                              ? proxlane.external_api_tunnel.public_url
+                              : `${proxlane.external_api_tunnel.public_url}/api/external/v1`
+                          }
+                        >
+                          {({ copied, copy }) => (
+                            <Tooltip
+                              label={
+                                copied
+                                  ? t.copied
+                                  : proxlane.external_api_tunnel?.target_surface === 'full_panel'
+                                    ? tr(lang, 'パネル公開URLをコピー', 'Copy Panel URL')
+                                    : tr(lang, '外部API URLをコピー', 'Copy API URL')
+                              }
+                            >
+                              <ActionIcon variant="default" size={30} onClick={copy}>
+                                {copied ? <Check size={13} /> : <Copy size={13} />}
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                        </CopyButton>
+                      )}
+                    </Group>
+                  )}
                   <Tooltip label={tr(lang, '枠・予約ポートを同期', 'Sync Quota & Endpoints')}>
                     <ActionIcon
                       variant="default"
@@ -295,7 +340,7 @@ export function DashboardView({
                     h={30}
                     variant="default"
                     leftSection={<Settings size={13} />}
-                    onClick={() => setShowProxlaneModal(true)}
+                    onClick={onOpenProxlaneSettings}
                   >
                     {tr(lang, 'Proxlane 設定', 'Proxlane Settings')}
                   </Button>
@@ -320,7 +365,7 @@ export function DashboardView({
                 <Button
                   size="compact-xs"
                   leftSection={<Settings size={12} />}
-                  onClick={() => setShowProxlaneModal(true)}
+                  onClick={onOpenProxlaneSettings}
                 >
                   {tr(lang, 'Proxlane トークンを設定', 'Configure Proxlane Token')}
                 </Button>
@@ -352,7 +397,7 @@ export function DashboardView({
                   size="compact-xs"
                   color="red"
                   variant="outline"
-                  onClick={() => setShowProxlaneModal(true)}
+                  onClick={onOpenProxlaneSettings}
                 >
                   {tr(lang, 'トークンを再設定', 'Update Token')}
                 </Button>
@@ -559,27 +604,20 @@ export function DashboardView({
         </Paper>
       )}
 
-      {showProxlaneModal && (
-        <ProxlaneSettingsModal
-          lang={lang}
-          proxlane={proxlane}
-          onClose={() => setShowProxlaneModal(false)}
-          onRefresh={onRefresh}
-          notify={notify}
-        />
-      )}
     </Stack>
   );
 }
 
 export function ProxlaneSettingsModal({
   lang,
+  user,
   proxlane,
   onClose,
   onRefresh,
   notify,
 }: {
   lang: Lang;
+  user: User;
   proxlane: ProxlaneOverview | null;
   onClose: () => void;
   onRefresh: () => void;
@@ -591,6 +629,62 @@ export function ProxlaneSettingsModal({
   const [saving, setSaving] = useState(false);
   const [doctor, setDoctor] = useState<ProxlaneDoctorReport | null>(null);
   const [runningDoctor, setRunningDoctor] = useState(false);
+
+  const extTunnel = proxlane?.external_api_tunnel;
+  const activeMode: 'off' | 'external_api' | 'full_panel' = !extTunnel?.enabled
+    ? 'off'
+    : extTunnel.target_surface === 'full_panel'
+      ? 'full_panel'
+      : 'external_api';
+
+  const httpEndpoints = (proxlane?.reserved_endpoints || []).filter(
+    (ep) =>
+      ep.protocol === 'http' &&
+      (!ep.assigned_server_id || ep.assigned_server_id === '__external_api__')
+  );
+
+  const updateControlPlaneTunnel = async (
+    nextSurface: 'off' | 'external_api' | 'full_panel',
+    assignMode: 'dynamic' | 'reserved',
+    resEpId?: string,
+    expiresIn?: string
+  ) => {
+    try {
+      await apiFetch('/api/v1/admin/proxlane/external-tunnel', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: nextSurface !== 'off',
+          target_surface: nextSurface,
+          assignment_mode: assignMode,
+          reserved_endpoint_id: assignMode === 'reserved' ? resEpId : undefined,
+          expires_in: expiresIn ?? extTunnel?.expires_in ?? '',
+        }),
+      });
+      onRefresh();
+      setTimeout(onRefresh, 700);
+      if (nextSurface === 'off') {
+        notify(tr(lang, 'パネル / API の外部公開を停止しました', 'Stopped control-plane tunnel'));
+      } else if (nextSurface === 'full_panel') {
+        notify(
+          tr(
+            lang,
+            'Webパネル全体の Proxlane 公開を有効化しました',
+            'Enabled Full Web Panel Proxlane tunnel'
+          )
+        );
+      } else {
+        notify(
+          tr(
+            lang,
+            '外部API専用の Proxlane 公開を有効化しました',
+            'Enabled External API Proxlane tunnel'
+          )
+        );
+      }
+    } catch (ex: any) {
+      notify(ex.message, true);
+    }
+  };
 
   const saveToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -782,7 +876,203 @@ export function ProxlaneSettingsModal({
           </Paper>
         )}
 
-        {/* 2. Reserved Endpoints (Unique non-duplicated config) */}
+        {/* 2. Control-Plane Proxlane HTTP Exposure (3 Modes: Off / External API :8081 / Full Panel :8080) */}
+        {proxlane?.configured && (
+          <Paper p="sm">
+            <Group justify="space-between" mb={6} wrap="wrap" gap="xs">
+              <Group gap="xs">
+                <Globe size={15} color="var(--mantine-color-teal-5)" />
+                <Text fw={600} size="sm">
+                  {tr(
+                    lang,
+                    'パネル本体 / 外部API のインターネット公開（HTTP最大1枠）',
+                    'Panel & External API Internet Exposure (1 HTTP Slot)'
+                  )}
+                </Text>
+              </Group>
+              {extTunnel?.enabled && <TunnelStatusTag status={extTunnel.tunnel_status} lang={lang} />}
+            </Group>
+
+            <Text size="xs" c="dimmed" mb="xs">
+              {tr(
+                lang,
+                '普段は「公開しない」のまま自宅内で運用し、別拠点のサブユーザー招待・スマホ操作や契約サイト連携が必要な場合のみ切り替えます。',
+                'Keep Off for private LAN use, or expose only the isolated External API (:8081) or the Full Web Panel (:8080) via Proxlane HTTPS.'
+              )}
+            </Text>
+
+            <SegmentedControl
+              fullWidth
+              size="xs"
+              value={activeMode}
+              onChange={(val) =>
+                updateControlPlaneTunnel(
+                  val as 'off' | 'external_api' | 'full_panel',
+                  extTunnel?.assignment_mode || 'dynamic',
+                  extTunnel?.reserved_endpoint_id,
+                  extTunnel?.expires_in
+                )
+              }
+              data={[
+                {
+                  value: 'off',
+                  label: tr(lang, '公開しない (LANのみ)', 'Off (LAN Only)'),
+                },
+                {
+                  value: 'external_api',
+                  label: tr(lang, '外部APIのみ公開 (:8081)', 'External API Only (:8081)'),
+                },
+                {
+                  value: 'full_panel',
+                  label: tr(lang, 'Webパネル全体を公開 (:8080)', 'Full Web Panel (:8080)'),
+                },
+              ]}
+            />
+
+            {activeMode !== 'off' && (
+              <Stack gap="xs" mt="sm">
+                {activeMode === 'full_panel' && !user.totp_enabled && (
+                  <Alert color="yellow" variant="light" icon={<AlertTriangle size={14} />} py={6}>
+                    <Text size="xs">
+                      {tr(
+                        lang,
+                        '管理画面をインターネット公開中です。「アカウント設定」から二要素認証 (2FA) を有効化することを強く推奨します。',
+                        'Full Web Panel is exposed externally. Enabling 2FA in Account settings is strongly recommended.'
+                      )}
+                    </Text>
+                  </Alert>
+                )}
+
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
+                  <Select
+                    size="xs"
+                    label={tr(lang, 'URL 割当方式', 'URL Mode')}
+                    value={extTunnel?.assignment_mode || 'dynamic'}
+                    onChange={(v) =>
+                      v &&
+                      updateControlPlaneTunnel(
+                        activeMode,
+                        v as 'dynamic' | 'reserved',
+                        extTunnel?.reserved_endpoint_id,
+                        extTunnel?.expires_in
+                      )
+                    }
+                    data={[
+                      {
+                        value: 'dynamic',
+                        label: tr(lang, '動的 HTTPS URL', 'Dynamic HTTPS URL'),
+                      },
+                      {
+                        value: 'reserved',
+                        label: tr(lang, '予約 HTTP ホスト (URL固定)', 'Reserved HTTP Host'),
+                      },
+                    ]}
+                  />
+
+                  <Select
+                    size="xs"
+                    label={tr(lang, '予約 HTTP エンドポイント', 'Reserved Endpoint')}
+                    disabled={(extTunnel?.assignment_mode || 'dynamic') !== 'reserved'}
+                    placeholder={
+                      (extTunnel?.assignment_mode || 'dynamic') === 'reserved'
+                        ? tr(
+                            lang,
+                            `空き枠から自動選択 (${httpEndpoints.length} 件)`,
+                            `Auto-select (${httpEndpoints.length} free)`
+                          )
+                        : tr(lang, '動的URL自動発行', 'Ephemeral URL')
+                    }
+                    value={extTunnel?.reserved_endpoint_id || ''}
+                    onChange={(v) =>
+                      updateControlPlaneTunnel(
+                        activeMode,
+                        'reserved',
+                        v || undefined,
+                        extTunnel?.expires_in
+                      )
+                    }
+                    data={httpEndpoints.map((ep) => ({
+                      value: ep.id,
+                      label: `https://${ep.public_host}`,
+                    }))}
+                  />
+
+                  <Select
+                    size="xs"
+                    label={tr(lang, '公開期限', 'Auto-Expiry')}
+                    value={extTunnel?.expires_in || ''}
+                    onChange={(v) =>
+                      updateControlPlaneTunnel(
+                        activeMode,
+                        extTunnel?.assignment_mode || 'dynamic',
+                        extTunnel?.reserved_endpoint_id,
+                        v || ''
+                      )
+                    }
+                    data={[
+                      { value: '', label: tr(lang, '無期限', 'Unlimited') },
+                      { value: '1h', label: tr(lang, '1時間 (1h)', '1 hour (1h)') },
+                      { value: '3h', label: tr(lang, '3時間 (3h)', '3 hours (3h)') },
+                      { value: '6h', label: tr(lang, '6時間 (6h)', '6 hours (6h)') },
+                      { value: '24h', label: tr(lang, '24時間 (24h)', '24 hours (24h)') },
+                      { value: '7d', label: tr(lang, '7日間 (7d)', '7 days (7d)') },
+                    ]}
+                  />
+                </SimpleGrid>
+
+                <Paper p="xs">
+                  <Group justify="space-between" wrap="wrap" gap="xs">
+                    <Group gap="xs">
+                      <Text size="xs" c="dimmed" fw={600}>
+                        {activeMode === 'full_panel'
+                          ? tr(lang, 'パネル公開URL:', 'PANEL PUBLIC URL:')
+                          : tr(lang, '外部API ベースURL:', 'EXTERNAL API URL:')}
+                      </Text>
+                      <Code className="mono-num" fw={600}>
+                        {extTunnel?.public_url
+                          ? activeMode === 'full_panel'
+                            ? extTunnel.public_url
+                            : `${extTunnel.public_url}/api/external/v1`
+                          : tr(lang, 'HTTPS URL を割当中...', 'allocating https endpoint...')}
+                      </Code>
+                      <Text size="xs" c="dimmed" className="mono-num">
+                        → {extTunnel?.local_listen_addr}
+                      </Text>
+                    </Group>
+
+                    {extTunnel?.public_url && (
+                      <CopyButton
+                        value={
+                          activeMode === 'full_panel'
+                            ? extTunnel.public_url
+                            : `${extTunnel.public_url}/api/external/v1`
+                        }
+                      >
+                        {({ copied, copy }) => (
+                          <Button
+                            size="compact-xs"
+                            variant="light"
+                            leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                            onClick={copy}
+                          >
+                            {copied ? tr(lang, 'コピー済み', 'Copied') : tr(lang, 'URLをコピー', 'Copy URL')}
+                          </Button>
+                        )}
+                      </CopyButton>
+                    )}
+                  </Group>
+                  {extTunnel?.last_error_message && (
+                    <Text size="xs" c="red" mt={4}>
+                      {extTunnel.last_error_message}
+                    </Text>
+                  )}
+                </Paper>
+              </Stack>
+            )}
+          </Paper>
+        )}
+
+        {/* 3. Reserved Endpoints (Unique non-duplicated config) */}
         {proxlane?.configured && (
           <Paper p="sm">
             <Group justify="space-between" mb="xs" wrap="wrap" gap="xs">

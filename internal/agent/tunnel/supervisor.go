@@ -55,7 +55,7 @@ func NewSupervisor(tunnelsDir, cliBin string, cliBaseArg []string, onStatus Stat
 
 var (
 	plainNameBracketRe = regexp.MustCompile(`\[([a-zA-Z0-9_-]+)\]`)
-	plainHTTPURLRe     = regexp.MustCompile(`(https?://(?:[a-zA-Z0-9-]+\.)*proxlane\.[a-zA-Z0-9.-]+(?::[0-9]{2,5})?)`)
+	plainHTTPURLRe     = regexp.MustCompile(`(https://[a-zA-Z0-9.-]+(?::[0-9]{2,5})?|http://(?:[a-zA-Z0-9-]+\.)*proxlane\.[a-zA-Z0-9.-]+(?::[0-9]{2,5})?)`)
 	plainHostPortRe    = regexp.MustCompile(`(?:(?:tcp|udp)://)?((?:[a-zA-Z0-9-]+\.)*proxlane\.[a-zA-Z0-9.-]+:[0-9]{2,5})`)
 )
 

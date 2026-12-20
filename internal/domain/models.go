@@ -187,8 +187,10 @@ type ReservedEndpoint struct {
 type ExternalAPITunnel struct {
 	ID                 string    `json:"id"`
 	Enabled            bool      `json:"enabled"`
+	TargetSurface      string    `json:"target_surface"`  // external_api | full_panel
 	AssignmentMode     string    `json:"assignment_mode"` // dynamic | reserved
 	ReservedEndpointID *string   `json:"reserved_endpoint_id,omitempty"`
+	ExpiresIn          string    `json:"expires_in,omitempty"`
 	TunnelStatus       string    `json:"tunnel_status"`
 	PublicURL          string    `json:"public_url"`
 	LocalListenAddr    string    `json:"local_listen_addr"`

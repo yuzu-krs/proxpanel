@@ -24,6 +24,7 @@ type Config struct {
 	MockProxlane       bool
 	ProxlaneCLIVersion string
 	RuntimeName        string
+	PanelListen        string
 	ExternalAPIListen  string
 	DefaultNodeMemMB   int
 	DefaultNodeDiskMB  int

@@ -291,8 +291,8 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 		t.Fatalf("expected external_active_tunnels=1 (excluding proxpanel-extapi), got %d", syncOv.ExternalActiveTunnels)
 	}
 
-	// Step G: Enable Proxlane HTTP Tunnel for External API & run Proxlane Doctor
-	extTunReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"assignment_mode":"reserved"}`)))
+	// Step G: Verify 3-mode Control-Plane Proxlane HTTP Tunnel (external_api -> full_panel -> off) & run Proxlane Doctor
+	extTunReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"target_surface":"external_api","assignment_mode":"reserved"}`)))
 	extTunReq.Header.Set("Content-Type", "application/json")
 	for _, ck := range cookies {
 		extTunReq.AddCookie(ck)
@@ -302,6 +302,29 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 		t.Fatalf("enable external api tunnel failed: status=%v err=%v", extTunResp.StatusCode, err)
 	}
 	_ = extTunResp.Body.Close()
+
+	fullPanelReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"target_surface":"full_panel","assignment_mode":"dynamic","expires_in":"24h"}`)))
+	fullPanelReq.Header.Set("Content-Type", "application/json")
+	for _, ck := range cookies {
+		fullPanelReq.AddCookie(ck)
+	}
+	fullPanelResp, err := http.DefaultClient.Do(fullPanelReq)
+	if err != nil || fullPanelResp.StatusCode != http.StatusOK {
+		t.Fatalf("enable full panel tunnel failed: status=%v err=%v", fullPanelResp.StatusCode, err)
+	}
+	var fpOut struct {
+		Tunnel struct {
+			Enabled         bool   `json:"enabled"`
+			TargetSurface   string `json:"target_surface"`
+			LocalListenAddr string `json:"local_listen_addr"`
+			ExpiresIn       string `json:"expires_in"`
+		} `json:"external_api_tunnel"`
+	}
+	_ = json.NewDecoder(fullPanelResp.Body).Decode(&fpOut)
+	_ = fullPanelResp.Body.Close()
+	if !fpOut.Tunnel.Enabled || fpOut.Tunnel.TargetSurface != "full_panel" || fpOut.Tunnel.LocalListenAddr != "127.0.0.1:8080" || fpOut.Tunnel.ExpiresIn != "24h" {
+		t.Fatalf("unexpected full_panel tunnel config: %+v", fpOut.Tunnel)
+	}
 
 	docReq, _ := http.NewRequest(http.MethodPost, panelSrv.URL+"/api/v1/admin/proxlane/doctor", nil)
 	for _, ck := range cookies {

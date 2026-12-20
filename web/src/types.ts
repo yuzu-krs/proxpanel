@@ -30,8 +30,10 @@ export interface ReservedEndpoint {
 export interface ExternalAPITunnel {
   id: string;
   enabled: boolean;
+  target_surface: 'external_api' | 'full_panel';
   assignment_mode: 'dynamic' | 'reserved';
   reserved_endpoint_id?: string;
+  expires_in?: string;
   tunnel_status: 'stopped' | 'starting' | 'connected' | 'reconnecting' | 'error';
   public_url: string;
   local_listen_addr: string;

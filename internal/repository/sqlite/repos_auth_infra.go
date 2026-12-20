@@ -623,7 +623,10 @@ func (r *proxlaneRepo) ListReservedEndpoints(ctx context.Context) ([]domain.Rese
 		SELECT e.id, e.remote_endpoint_id, e.protocol, e.subdomain, e.hostname, e.remote_port, e.public_host,
 		       e.custom_domain, e.verified, e.notes, e.synced_at,
 		       COALESCE(sp.server_id, CASE WHEN eat.id IS NOT NULL THEN '__external_api__' ELSE NULL END),
-		       COALESCE(srv.name, CASE WHEN eat.id IS NOT NULL THEN 'External Provisioning API' ELSE NULL END)
+		       COALESCE(srv.name, CASE
+		           WHEN eat.id IS NOT NULL AND eat.target_surface = 'full_panel' THEN 'Proxpanel Web Panel'
+		           WHEN eat.id IS NOT NULL THEN 'External Provisioning API'
+		           ELSE NULL END)
 		FROM proxlane_reserved_endpoints e
 		LEFT JOIN server_ports sp ON sp.reserved_endpoint_id = e.id
 		LEFT JOIN servers srv ON srv.id = sp.server_id
@@ -747,15 +750,16 @@ func (r *proxlaneRepo) GetExternalAPITunnel(ctx context.Context) (*domain.Extern
 	var resID sql.NullString
 	var updatedStr string
 	err := r.s.reader().QueryRowContext(ctx, `
-		SELECT id, enabled, assignment_mode, reserved_endpoint_id, tunnel_status, public_url,
-		       local_listen_addr, last_error_code, last_error_message, updated_at
+		SELECT id, enabled, target_surface, assignment_mode, reserved_endpoint_id, expires_in,
+		       tunnel_status, public_url, local_listen_addr, last_error_code, last_error_message, updated_at
 		FROM external_api_tunnel WHERE id = 'default'
-	`).Scan(&t.ID, &enabledInt, &t.AssignmentMode, &resID, &t.TunnelStatus, &t.PublicURL,
-		&t.LocalListenAddr, &t.LastErrorCode, &t.LastErrorMessage, &updatedStr)
+	`).Scan(&t.ID, &enabledInt, &t.TargetSurface, &t.AssignmentMode, &resID, &t.ExpiresIn,
+		&t.TunnelStatus, &t.PublicURL, &t.LocalListenAddr, &t.LastErrorCode, &t.LastErrorMessage, &updatedStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &domain.ExternalAPITunnel{
 			ID:              "default",
 			Enabled:         false,
+			TargetSurface:   "external_api",
 			AssignmentMode:  "reserved",
 			TunnelStatus:    domain.TunnelStatusStopped,
 			LocalListenAddr: "127.0.0.1:8081",
@@ -766,6 +770,9 @@ func (r *proxlaneRepo) GetExternalAPITunnel(ctx context.Context) (*domain.Extern
 		return nil, err
 	}
 	t.Enabled = intToBool(enabledInt)
+	if t.TargetSurface == "" {
+		t.TargetSurface = "external_api"
+	}
 	t.ReservedEndpointID = nullToStrPtr(resID)
 	t.UpdatedAt = parseTime(updatedStr)
 	return &t, nil
@@ -774,6 +781,9 @@ func (r *proxlaneRepo) GetExternalAPITunnel(ctx context.Context) (*domain.Extern
 func (r *proxlaneRepo) SaveExternalAPITunnel(ctx context.Context, t *domain.ExternalAPITunnel) error {
 	t.ID = "default"
 	t.UpdatedAt = domain.NowUTC()
+	if t.TargetSurface != "full_panel" {
+		t.TargetSurface = "external_api"
+	}
 	if t.AssignmentMode == "" {
 		t.AssignmentMode = "dynamic"
 	}
@@ -785,18 +795,20 @@ func (r *proxlaneRepo) SaveExternalAPITunnel(ctx context.Context, t *domain.Exte
 	}
 	_, err := r.s.writer().ExecContext(ctx, `
 		INSERT INTO external_api_tunnel (
-			id, enabled, assignment_mode, reserved_endpoint_id, tunnel_status,
+			id, enabled, target_surface, assignment_mode, reserved_endpoint_id, expires_in, tunnel_status,
 			public_url, local_listen_addr, last_error_code, last_error_message, updated_at
-		) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			enabled = excluded.enabled,
+			target_surface = excluded.target_surface,
 			assignment_mode = excluded.assignment_mode,
 			reserved_endpoint_id = excluded.reserved_endpoint_id,
+			expires_in = excluded.expires_in,
 			tunnel_status = excluded.tunnel_status,
 			public_url = CASE WHEN excluded.enabled = 0 THEN '' ELSE external_api_tunnel.public_url END,
 			local_listen_addr = excluded.local_listen_addr,
 			updated_at = excluded.updated_at
-	`, boolToInt(t.Enabled), t.AssignmentMode, strPtrToNull(t.ReservedEndpointID), t.TunnelStatus,
+	`, boolToInt(t.Enabled), t.TargetSurface, t.AssignmentMode, strPtrToNull(t.ReservedEndpointID), t.ExpiresIn, t.TunnelStatus,
 		t.PublicURL, t.LocalListenAddr, t.LastErrorCode, t.LastErrorMessage, formatTime(t.UpdatedAt))
 	if isUniqueConstraintErr(err) {
 		return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "指定された予約HTTPエンドポイントは既に使用中です。", nil)

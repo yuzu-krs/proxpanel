@@ -21,11 +21,9 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
-  Bell,
   Check,
   Copy,
   FileCode,
-  Globe,
   KeyRound,
   LogOut,
   Moon,
@@ -44,9 +42,7 @@ import { CreateServerModal, DashboardView } from './components/DashboardAndWizar
 import { ServerDetailView } from './components/ServerDetailView';
 import {
   AuditLogsAdminView,
-  ExternalAPIAdminView,
-  NotificationsAdminView,
-  ProxlaneAdminView,
+  IntegrationsAdminView,
   TemplatesAdminView,
   UsersAdminView,
 } from './components/AdminViews';
@@ -54,11 +50,9 @@ import {
 type NavPage =
   | 'dashboard'
   | 'server-detail'
-  | 'proxlane'
   | 'users'
-  | 'external-api'
+  | 'integrations'
   | 'templates'
-  | 'notifications'
   | 'audit'
   | 'account';
 
@@ -88,8 +82,6 @@ export function App() {
   const [servers, setServers] = useState<Server[]>([]);
 
   const [newPassword, setNewPassword] = useState('');
-  const [patName, setPatName] = useState('');
-  const [issuedPat, setIssuedPat] = useState('');
   const [totpSecret, setTotpSecret] = useState('');
   const [totpUri, setTotpUri] = useState('');
   const [totpVerifyCode, setTotpVerifyCode] = useState('');
@@ -176,11 +168,9 @@ export function App() {
 
   const navItems: { id: NavPage; label: string; icon: any; adminOnly?: boolean }[] = [
     { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
-    { id: 'proxlane', label: t.proxlane, icon: Globe, adminOnly: true },
     { id: 'users', label: t.users, icon: Users, adminOnly: true },
-    { id: 'external-api', label: t.externalApi, icon: KeyRound, adminOnly: true },
+    { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
-    { id: 'notifications', label: t.notifications, icon: Bell, adminOnly: true },
     { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
     { id: 'account', label: t.account, icon: UserCircle },
   ];
@@ -310,7 +300,6 @@ export function App() {
                 setPage('server-detail');
               }}
               onOpenCreate={() => setShowCreateModal(true)}
-              onOpenProxlaneAdmin={() => setPage('proxlane')}
               onRefresh={refreshData}
               notify={notify}
             />
@@ -334,19 +323,10 @@ export function App() {
             />
           )}
 
-          {page === 'proxlane' && isAdmin && (
-            <ProxlaneAdminView
-              lang={lang}
-              proxlane={proxlane}
-              onRefresh={refreshData}
-              notify={notify}
-            />
-          )}
-
           {page === 'users' && isAdmin && <UsersAdminView lang={lang} notify={notify} />}
 
-          {page === 'external-api' && isAdmin && (
-            <ExternalAPIAdminView
+          {page === 'integrations' && isAdmin && (
+            <IntegrationsAdminView
               lang={lang}
               proxlane={proxlane}
               onRefreshProxlane={refreshData}
@@ -355,10 +335,6 @@ export function App() {
           )}
 
           {page === 'templates' && isAdmin && <TemplatesAdminView lang={lang} notify={notify} />}
-
-          {page === 'notifications' && isAdmin && (
-            <NotificationsAdminView lang={lang} notify={notify} />
-          )}
 
           {page === 'audit' && isAdmin && <AuditLogsAdminView lang={lang} />}
 
@@ -445,7 +421,13 @@ export function App() {
                             });
                             setUser(res.user);
                             setTotpDisablePw('');
-                            notify(tr(lang, '二要素認証を無効化しました', 'Two-factor authentication disabled'));
+                            notify(
+                              tr(
+                                lang,
+                                '二要素認証を無効化しました',
+                                'Two-factor authentication disabled'
+                              )
+                            );
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
@@ -488,7 +470,11 @@ export function App() {
                     <Group gap="xs">
                       <TextInput
                         style={{ flex: 1 }}
-                        placeholder={tr(lang, '6桁確認コード (例: 123456)', '6-digit code (e.g. 123456)')}
+                        placeholder={tr(
+                          lang,
+                          '6桁確認コード (例: 123456)',
+                          '6-digit code (e.g. 123456)'
+                        )}
                         maxLength={6}
                         value={totpVerifyCode}
                         onChange={(e) => setTotpVerifyCode(e.currentTarget.value)}
@@ -505,7 +491,13 @@ export function App() {
                             setTotpSecret('');
                             setTotpUri('');
                             setTotpVerifyCode('');
-                            notify(tr(lang, '二要素認証を有効化しました', 'Two-factor authentication enabled'));
+                            notify(
+                              tr(
+                                lang,
+                                '二要素認証を有効化しました',
+                                'Two-factor authentication enabled'
+                              )
+                            );
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
@@ -543,41 +535,6 @@ export function App() {
                     </Button>
                   </Group>
                 )}
-              </Paper>
-
-              <Paper p="md">
-                <Text fw={600} size="sm" mb="xs">
-                  {tr(lang, '個人アクセストークン (Client API)', 'Personal Access Token (Client API)')}
-                </Text>
-                {issuedPat && (
-                  <Code block className="mono-num" mb="xs">
-                    {issuedPat}
-                  </Code>
-                )}
-                <Group gap="xs">
-                  <TextInput
-                    style={{ flex: 1 }}
-                    placeholder={tr(lang, 'トークン名 (例: Local CLI)', 'Token Name (e.g. Local CLI)')}
-                    value={patName}
-                    onChange={(e) => setPatName(e.currentTarget.value)}
-                  />
-                  <Button
-                    onClick={async () => {
-                      try {
-                        const res = await apiFetch<{ plain_token: string }>('/api/v1/auth/tokens', {
-                          method: 'POST',
-                          body: JSON.stringify({ name: patName }),
-                        });
-                        setIssuedPat(res.plain_token);
-                        setPatName('');
-                      } catch (ex: any) {
-                        notify(ex.message, true);
-                      }
-                    }}
-                  >
-                    {tr(lang, '発行', 'Create Token')}
-                  </Button>
-                </Group>
               </Paper>
             </Stack>
           )}

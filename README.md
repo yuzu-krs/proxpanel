@@ -58,7 +58,7 @@ docker compose up -d --build
 
 ### ステップ 1：初期設定（1分）
 1. ブラウザで開いた初期設定画面で、管理者アカウントのユーザー名・メールアドレス・パスワードを入力します。
-2. [Proxlane のトークン発行画面](https://proxlane.com/app/tokens#automation) で **Automation Token** を1つ発行し、貼り付けて初期化を完了します（あとから「Proxlane 連携」画面で登録することもできます）。
+2. [Proxlane のトークン発行画面](https://proxlane.com/app/tokens#automation) で **Automation Token** を1つ発行し、貼り付けて初期化を完了します（あとから「サーバー一覧」上部の **「Proxlane 設定」** でも登録・変更できます）。
 
 ### ステップ 2：サーバーを作成
 1. 右上の **「新規サーバー作成」** ボタンを押します。

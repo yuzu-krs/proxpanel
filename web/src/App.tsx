@@ -24,7 +24,6 @@ import {
   Bell,
   Check,
   Copy,
-  Cpu,
   FileCode,
   Globe,
   KeyRound,
@@ -46,7 +45,6 @@ import { ServerDetailView } from './components/ServerDetailView';
 import {
   AuditLogsAdminView,
   ExternalAPIAdminView,
-  NodesAdminView,
   NotificationsAdminView,
   ProxlaneAdminView,
   TemplatesAdminView,
@@ -59,7 +57,6 @@ type NavPage =
   | 'proxlane'
   | 'users'
   | 'external-api'
-  | 'nodes'
   | 'templates'
   | 'notifications'
   | 'audit'
@@ -174,7 +171,6 @@ export function App() {
     { id: 'proxlane', label: t.proxlane, icon: Globe, adminOnly: true },
     { id: 'users', label: t.users, icon: Users, adminOnly: true },
     { id: 'external-api', label: t.externalApi, icon: KeyRound, adminOnly: true },
-    { id: 'nodes', label: t.nodes, icon: Cpu, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
     { id: 'notifications', label: t.notifications, icon: Bell, adminOnly: true },
     { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
@@ -347,8 +343,6 @@ export function App() {
               notify={notify}
             />
           )}
-
-          {page === 'nodes' && isAdmin && <NodesAdminView notify={notify} />}
 
           {page === 'templates' && isAdmin && <TemplatesAdminView notify={notify} />}
 

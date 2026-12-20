@@ -302,7 +302,7 @@ export function DashboardView({
                           {srv.name}
                         </Text>
                         <Text size="xs" c="dimmed" className="mono-num">
-                          {srv.template_slug} · {srv.node_name || 'local-node'}
+                          {srv.template_slug}
                         </Text>
                       </Table.Td>
 

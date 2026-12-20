@@ -1,4 +1,4 @@
-# Stage 1: Build React + Vite + Tailwind CSS v4 SPA
+# Stage 1: Build React + Vite + Mantine SPA
 FROM node:22-alpine AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json* ./
@@ -7,7 +7,7 @@ COPY web/ ./
 RUN mkdir -p /src/internal/webui/dist && npm run build
 
 # Stage 2: Build static Pure-Go single binary (CGO_ENABLED=0)
-FROM golang:1.24-bookworm AS go-builder
+FROM golang:1.26-bookworm AS go-builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -24,12 +24,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Pre-install Proxlane CLI at image build time so no manual download is required
-RUN curl -fsSL https://proxlane.com/install.sh | sh || true
+RUN curl -fsSL https://proxlane.com/install.sh | sh
 
 COPY --from=go-builder /out/proxpanel /usr/local/bin/proxpanel
 
 ENV PROXPANEL_DATA_DIR=/var/lib/proxpanel
 ENV PROXPANEL_LISTEN=:8080
+ENV PROXPANEL_EXTERNAL_LISTEN=127.0.0.1:8081
 VOLUME ["/var/lib/proxpanel"]
 EXPOSE 8080
 

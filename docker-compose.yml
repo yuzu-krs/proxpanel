@@ -1,0 +1,21 @@
+services:
+  proxpanel:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    container_name: proxpanel
+    restart: unless-stopped
+    network_mode: host
+    command: ["all-in-one"]
+    environment:
+      - TZ=Asia/Tokyo
+      - PROXPANEL_LISTEN=${PROXPANEL_LISTEN:-:8080}
+      - PROXPANEL_EXTERNAL_LISTEN=${PROXPANEL_EXTERNAL_LISTEN:-127.0.0.1:8081}
+      - PROXPANEL_DATA_DIR=/var/lib/proxpanel
+      - PROXPANEL_APP_KEY=${PROXPANEL_APP_KEY:-}
+    volumes:
+      - proxpanel_data:/var/lib/proxpanel
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  proxpanel_data:

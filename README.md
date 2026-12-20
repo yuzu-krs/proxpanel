@@ -4,32 +4,47 @@
 
 # Proxpanel
 
-[Proxlane](https://proxlane.com) とネイティブ連携し、**ルーターのポート開放不要でゲームサーバーを構築・外部公開できる** セルフホスト型のゲームサーバー管理パネルです。
-
-管理画面自体は安全なローカルネットワーク（LAN / Tailscale 等）内に閉じたまま、運営者 1 人の Proxlane アカウント枠を複数のゲームサーバーへ割り当てて公開できます。
-
----
-
-## 主な機能
-
-- **Proxlane ネイティブ連携**: トグル 1 つで TCP / UDP 公開（動的ポート / 予約固定エンドポイント切替・枠上限の自動管理）
-- **Minecraft Java 公式テンプレート同梱**: Paper / Vanilla / Fabric / Forge / NeoForge（カスタム YAML テンプレート追加にも対応）
-- **サーバー管理一式**: リアルタイムコンソール、リソース監視、Web ファイルマネージャー（編集・圧縮展開・アップロード）、世代管理バックアップ
-- **運用・セキュリティ**: Cron 定期スケジュール（自動バックアップ・定期再起動）、TOTP 二要素認証（2FA）、Discord Webhook 通知、サブユーザー権限管理
-- **外部プロビジョニング API**: 自身の契約サイト・決済システムからサーバー自動作成・Suspend・削除を行える `/api/external/v1` と専用公開トンネルを搭載
+**ルーターのポート開放なし**で、誰でもかんたんに Minecraft サーバーを立てて友達に公開できる管理パネルです。  
+[Proxlane](https://proxlane.com) とネイティブ連携しており、難しいコマンド操作や設定ファイル編集なしでブラウザから直感的に操作できます。
 
 ---
 
-## 事前準備
+## 特徴
 
-1. [Proxlane](https://proxlane.com) のアカウントを作成します。
-2. [認証情報 → Automation Token](https://proxlane.com/app/tokens#automation) から **`PROXLANE_AGENT_TOKEN`** を 1 つ発行して控えておきます。
+- **ポート開放・固定IP不要**: Proxlane トークンを貼り付けるだけで、友達がすぐ参加できる公開アドレスを自動発行
+- **1画面でかんたん作成**: Paper / Vanilla / Fabric / Forge / NeoForge を選んでボタンを押すだけでサーバー本体を自動ダウンロード＆起動
+- **初心者でも迷わない管理画面**: ゲームモード・難易度・最大人数の変更、OP付与、ホワイトリスト追加、自動バックアップまでボタン操作で完結
+- **1人の Proxlane 契約でシェア可能**: 運営者1人が Proxlane を契約していれば、保有しているトンネル枠で複数のサーバーを公開可能
 
 ---
 
-## セットアップ方法 A：Docker Compose で導入（Linux 推奨）
+## かんたんインストール
 
-Docker が動作する Linux サーバー（Ubuntu / Debian 等）であれば、Proxlane CLI やデータベース設定を含めて以下のコマンドだけで起動できます。
+### Windows（自宅PCで手軽に立てる場合）
+
+**PowerShell** を開いて、下の1行をコピー＆ペーストして Enter を押すだけです。  
+（必要な Proxlane CLI・Java 21・Proxpanel 本体の導入とデスクトップアイコン作成まで全自動で行われます）
+
+```powershell
+irm https://raw.githubusercontent.com/yuzu-krs/proxpanel/main/install.ps1 | iex
+```
+
+- インストールが終わると、自動でブラウザが開いて初期設定画面が表示されます。
+- **2回目以降**は、デスクトップに作られた **「Proxpanel」アイコン** をダブルクリックするだけで起動します。
+
+---
+
+### Linux（Ubuntu / Debian 等の自宅サーバー・VPS）
+
+ターミナルで下の1行を実行すると、必要な環境の準備と常駐サービス登録（`systemd`）まで自動で行われます。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yuzu-krs/proxpanel/main/install.sh | sudo sh
+```
+
+完了後に表示される URL（`http://<サーバーのIP>:8080`）を同じネットワーク内のブラウザで開いてください。
+
+#### Docker Compose で動かしたい場合（Linux）
 
 ```bash
 git clone https://github.com/yuzu-krs/proxpanel.git
@@ -37,113 +52,80 @@ cd proxpanel
 docker compose up -d --build
 ```
 
-起動後、同じネットワーク内のブラウザから `http://<サーバーのIPアドレス>:8080` にアクセスしてください。
+---
+
+## はじめての使い方（3ステップ）
+
+### ステップ 1：初期設定（1分）
+1. ブラウザで開いた初期設定画面で、**ログイン用パスワード** を決めます。
+2. [Proxlane のトークン発行画面](https://proxlane.com/app/tokens#automation) で **Automation Token** を1つ発行し、貼り付けて「設定を完了してパネルを開く」を押します。
+   - ※ トークンはあとから「Proxlane 公開設定」画面で登録することもできます。
+
+### ステップ 2：サーバーを作成
+1. 右上の **「新規サーバー作成」** ボタンを押します。
+2. 種類（迷ったら **`Paper 一番おすすめ`** のままでOK）とメモリ容量を選び、**「サーバーを作成して起動する」** を押します。
+3. Minecraft 本体のダウンロードから起動まで自動で行われます（初回は1分ほどかかります）。
+
+### ステップ 3：友達にアドレスを送って遊ぶ！
+1. 画面に表示された **「友達に送る公開アドレス」**（例: `proxlane.com:18281`）の **「コピー」** ボタンを押します。
+2. そのまま Minecraft の「マルチプレイ → サーバーを追加」に貼り付ければ、誰でもすぐに参加できます！
 
 ---
 
-## セットアップ方法 B：単一バイナリで起動（Windows / Linux）
+## よくある質問・困ったとき
 
-Docker を使わず、ホスト上の Java 環境で直接 Minecraft サーバーを動かすことも可能です。
-
-### 1. 必要なツールの準備
-
-- **Java 21 以上**（Temurin / OpenJDK 等）または **Docker Engine**
-- **Proxlane CLI**（未インストールの場合のみ実行）
-  - **Linux**:
-    ```bash
-    curl -fsSL https://proxlane.com/install.sh | sh
-    ```
-  - **Windows (PowerShell)**:
-    ```powershell
-    irm https://proxlane.com/install.ps1 | iex
-    ```
-- ソースからビルドする場合は **Go 1.26+** と **Node.js 22+**
-
-### 2. ビルドと起動
-
-**Linux / macOS:**
-
-```bash
-git clone https://github.com/yuzu-krs/proxpanel.git
-cd proxpanel
-
-npm --prefix web ci && npm --prefix web run build
-CGO_ENABLED=0 go build -o bin/proxpanel ./cmd/proxpanel
-
-./bin/proxpanel all-in-one --listen 127.0.0.1:8080 --data-dir ./data
-```
-
-**Windows (PowerShell):**
+### ログインパスワードを忘れてしまった場合
+パソコンのターミナル（PowerShell 等）で以下のコマンドを実行すると、データを消さずに新しいパスワードへ変更できます。
 
 ```powershell
+# Windows（かんたんインストーラーで導入した場合）
+& "$HOME\proxpanel\proxpanel.exe" admin reset-password --data-dir "$HOME\proxpanel\data" --user admin --password "新しいパスワード8文字以上"
+```
+
+```bash
+# Linux（かんたんインストーラーで導入した場合）
+sudo proxpanel admin reset-password --data-dir /var/lib/proxpanel --user admin --password "新しいパスワード8文字以上"
+```
+
+### Proxpanel を最新版にアップデートするには？
+インストール時と同じ1行コマンド（Windows は `install.ps1`、Linux は `install.sh`）をもう一度実行するだけで、ワールドデータや設定を残したまま最新版へ更新されます。
+
+---
+
+<details>
+<summary><b>上級者・サーバー事業者・開発者向け情報（外部API / 環境変数 / ソースビルド）</b></summary>
+
+### 外部プロビジョニング API（契約サイト・決済システム連携）
+自身の Web サイトや課金基盤からサーバーの自動作成・一時停止（Suspend）・削除を行える事業者向け API（`/api/external/v1`）と、管理画面を公開せずに外部 API だけを安全にトンネル公開できる専用リスナーを搭載しています。
+- 仕様詳細: [docs/external-api.md](docs/external-api.md)
+
+### 起動オプション / 環境変数
+
+| フラグ | 環境変数 | 既定値 | 説明 |
+| :--- | :--- | :--- | :--- |
+| `--listen` | `PROXPANEL_LISTEN` | `:8080` | 管理画面（Web UI / API）の待受アドレス |
+| `--external-api-listen` | `PROXPANEL_EXTERNAL_LISTEN` | `127.0.0.1:8081` | 外部契約サイト連携 API 専用の隔離待受アドレス |
+| `--data-dir` | `PROXPANEL_DATA_DIR` | `./data` | データベース・ワールド・バックアップ保存先 |
+| `--runtime` | `PROXPANEL_RUNTIME` | `auto` | 実行ランタイム（`auto` / `docker` / `host`） |
+| `--open` | - | Windows直起動時 `true` | 起動時に既定のブラウザを自動で開く |
+| - | `PROXPANEL_APP_KEY` | 自動生成 (`data/app.key`) | トークン等を AES-256-GCM 暗号化するマスターキー |
+
+### ソースコードからビルドする場合（Go 1.26+ / Node.js 22+）
+
+```bash
 git clone https://github.com/yuzu-krs/proxpanel.git
 cd proxpanel
 
 npm --prefix web ci
 npm --prefix web run build
-$env:CGO_ENABLED="0"; go build -o bin/proxpanel.exe ./cmd/proxpanel
-
-.\bin\proxpanel.exe all-in-one --listen 127.0.0.1:8080 --data-dir .\data
+CGO_ENABLED=0 go build -o bin/proxpanel ./cmd/proxpanel
 ```
 
-ブラウザで `http://127.0.0.1:8080` を開きます。
+詳細な設計ドキュメントは [docs/](docs/) ディレクトリを参照してください。
+
+</details>
 
 ---
-
-## 初期設定〜サーバー公開までの手順
-
-1. **初期管理者アカウントの作成**
-   - 初回アクセス時にセットアップ画面が表示されます。管理者ユーザー名・メールアドレス・パスワードと、事前準備で発行した `PROXLANE_AGENT_TOKEN` を入力して初期化します（トークンは後から「Proxlane 連携」画面でも設定・変更できます）。
-2. **固定アドレスを使う場合（任意・Plus / Pro プラン）**
-   - [Proxlane エンドポイント画面](https://proxlane.com/app/endpoints) で固定 TCP / UDP ポートを予約し、Proxpanel の「Proxlane 連携」画面で **「同期」** を押すとパネル側に取り込まれます。
-3. **ゲームサーバーの作成**
-   - ダッシュボード右上の **「新規サーバー作成」** を押し、テンプレート（例: `Minecraft Java - Paper`）、メモリ量、公開設定（動的ポートまたは予約固定エンドポイント）を選んで作成します。
-4. **接続アドレスの共有**
-   - サーバーが `RUNNING` になり、トンネル状態が `CONNECTED` になると公開アドレス（例: `proxlane.com:14465` や `my-mc.tcp.proxlane.com:12001`）が表示されます。コピーしてそのまま Minecraft クライアントから参加できます。
-
----
-
-## 運用コマンド・設定
-
-### パスワードを忘れた場合（ローカルリセット）
-
-サーバー稼働中でも以下のコマンドでパスワードを再設定できます。
-
-```bash
-proxpanel admin reset-password --data-dir ./data --user admin --password "新しいパスワード"
-```
-
-### データベースのオンラインバックアップ
-
-```bash
-proxpanel db backup --data-dir ./data --output ./proxpanel-backup.sqlite
-```
-
-### バージョンアップ手順
-
-- **Docker Compose の場合**:
-  ```bash
-  git pull
-  docker compose up -d --build
-  ```
-- **単一バイナリの場合**: プロセスを停止し、最新コードをビルドして同じ `--data-dir` を指定して再起動します（DB マイグレーションは起動時に自動適用されます）。
-
-### 主な起動オプション / 環境変数
-
-| フラグ | 環境変数 | 既定値 | 説明 |
-| :--- | :--- | :--- | :--- |
-| `--listen` | `PROXPANEL_LISTEN` | `:8080` | 管理画面（Web UI / Client API）の待受アドレス |
-| `--external-api-listen` | `PROXPANEL_EXTERNAL_LISTEN` | `127.0.0.1:8081` | 外部契約サイト連携 API（`/api/external/v1`）専用の隔離待受アドレス |
-| `--data-dir` | `PROXPANEL_DATA_DIR` | `./data` | DB・サーバーデータ・バックアップの保存先ディレクトリ |
-| `--runtime` | `PROXPANEL_RUNTIME` | `auto` | 実行ランタイム（`auto` / `docker` / `host`） |
-| - | `PROXPANEL_APP_KEY` | 自動生成 (`data/app.key`) | トークン等を AES-256-GCM 暗号化するマスターキー（本番では任意の長い文字列の指定を推奨） |
-
----
-
-## 外部システム連携・詳細ドキュメント
-
-- 外部の契約サイト・課金システムから API 経由でサーバーを自動構築・一時停止（Suspend）する仕様は [docs/external-api.md](docs/external-api.md) を参照してください。
-- システム構成・セキュリティ・ゲームテンプレート作成仕様などの詳細資料は [docs/](docs/) 配下にまとめています。
 
 ## ライセンス
 

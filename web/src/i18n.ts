@@ -31,7 +31,7 @@ export const dict = {
     tunnelSettings: '公開・ポート管理',
     schedules: 'スケジュール',
     subusers: 'サブユーザー',
-    settings: '起動・設定',
+    settings: 'ゲーム・詳細設定',
     unconfigured: '未連携',
   },
   en: {

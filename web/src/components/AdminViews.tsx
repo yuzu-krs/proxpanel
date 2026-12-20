@@ -87,14 +87,15 @@ export function ProxlaneAdminView({
       <Group justify="space-between">
         <Box>
           <Text fw={700} size="md">
-            Proxlane 連携・トンネル統合コンソール
+            Proxlane 公開設定
           </Text>
           <Text size="xs" c="dimmed">
-            運営者の Automation Token、稼働中トンネルトポロジー（ゲーム鯖 & 外部API）、固定枠予約、接続診断を一元管理します。
+            Proxlane のトークンを1つ登録するだけで、ルーターのポート開放なしでサーバーを公開できます。
           </Text>
         </Box>
         <Button
           variant="default"
+          size="xs"
           leftSection={<Activity size={14} />}
           loading={runningDoctor}
           onClick={async () => {
@@ -111,7 +112,7 @@ export function ProxlaneAdminView({
             }
           }}
         >
-          Proxlane Doctor 診断実行
+          接続テスト (診断)
         </Button>
       </Group>
 
@@ -172,62 +173,79 @@ export function ProxlaneAdminView({
       )}
 
       <Paper p="md">
-        <Group justify="space-between" mb="sm">
+        <Group justify="space-between" mb="sm" wrap="wrap">
           <Group gap="xs">
-            <Text size="xs" fw={600} tt="uppercase">
-              AGENT TOKEN CREDENTIAL
+            <Text size="sm" fw={600}>
+              Proxlane トークン連携
             </Text>
             {proxlane?.configured ? (
               <Badge color="teal" variant="outline" className="mono-num">
-                LINKED ({proxlane.token_masked})
+                連携済み ({proxlane.token_masked})
               </Badge>
             ) : (
               <Badge color="gray" variant="outline">
-                UNCONFIGURED
+                未連携
               </Badge>
             )}
           </Group>
 
-          {proxlane?.configured && (
-            <Group gap={6}>
+          <Group gap={6}>
+            {!proxlane?.mock_mode && (
               <Button
+                component="a"
+                href="https://proxlane.com/app/tokens#automation"
+                target="_blank"
+                rel="noreferrer"
+                size="xs"
                 variant="default"
-                leftSection={<RefreshCw size={13} />}
-                onClick={async () => {
-                  await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
-                  onRefresh();
-                  notify('枠情報を同期しました');
-                }}
+                leftSection={<Globe size={13} />}
               >
-                同期
+                Proxlaneでトークンを発行
               </Button>
-              <Button
-                color="red"
-                variant="outline"
-                onClick={async () => {
-                  if (!window.confirm('Proxlane 連携を解除しますか？')) return;
-                  await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
-                  onRefresh();
-                  notify('連携を解除しました');
-                }}
-              >
-                解除
-              </Button>
-            </Group>
-          )}
+            )}
+            {proxlane?.configured && (
+              <>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<RefreshCw size={13} />}
+                  onClick={async () => {
+                    await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
+                    onRefresh();
+                    notify('最新のプラン・枠情報を取得しました');
+                  }}
+                >
+                  最新状態に更新
+                </Button>
+                <Button
+                  size="xs"
+                  color="red"
+                  variant="subtle"
+                  onClick={async () => {
+                    if (!window.confirm('Proxlane 連携を解除しますか？')) return;
+                    await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
+                    onRefresh();
+                    notify('連携を解除しました');
+                  }}
+                >
+                  解除
+                </Button>
+              </>
+            )}
+          </Group>
         </Group>
 
         <form onSubmit={saveToken}>
           <Group gap="xs">
             <PasswordInput
               style={{ flex: 1 }}
-              placeholder="PROXLANE_AGENT_TOKEN"
+              placeholder="Proxlane で発行した Automation Token を貼り付け"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
             <Button type="submit" loading={loading}>
-              トークン保存
+              保存して連携
             </Button>
           </Group>
         </form>
@@ -270,62 +288,51 @@ export function ProxlaneAdminView({
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                SUBSCRIPTION PLAN
+                契約プラン
               </Text>
               <Text className="mono-num" fw={700} size="lg" tt="uppercase" mt={4}>
                 {proxlane.plan_name}
               </Text>
               <Text size="xs" c="dimmed">
-                UDP: {proxlane.udp_allowed ? 'ENABLED' : 'DISABLED'}
+                UDP公開: {proxlane.udp_allowed ? '対応' : 'Plus以上で対応'}
               </Text>
             </Paper>
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                CONCURRENT TUNNELS
+                同時公開トンネル数
               </Text>
               <Text className="mono-num" fw={700} size="lg" mt={4}>
                 {proxlane.used_tunnels_total} / {proxlane.max_tunnels}
               </Text>
               <Text size="xs" c="teal" className="mono-num">
-                AVAIL: {proxlane.available_tunnels}
+                あと {proxlane.available_tunnels} 個公開可能
                 {proxlane.external_active_tunnels > 0
-                  ? ` (EXT: ${proxlane.external_active_tunnels})`
+                  ? ` (他端末 ${proxlane.external_active_tunnels})`
                   : ''}
               </Text>
             </Paper>
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                RESERVED ENDPOINTS
+                固定アドレス枠 (使用中/上限)
               </Text>
               <Text className="mono-num" fw={700} size="sm" mt={6}>
-                HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
-                {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
-                {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
+                TCP {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
+                {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp} · HTTP{' '}
+                {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http}
               </Text>
-              {proxlane.protocol_limits && Object.keys(proxlane.protocol_limits).length > 0 && (
-                <Text size="xs" c="dimmed" className="mono-num" mt={4}>
-                  LIMIT: HTTP {proxlane.protocol_limits.http ?? 0} / TCP{' '}
-                  {proxlane.protocol_limits.tcp ?? 0} / UDP {proxlane.protocol_limits.udp ?? 0}
-                </Text>
-              )}
             </Paper>
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                MONTHLY BANDWIDTH
+                今月の通信量
               </Text>
               <Text className="mono-num" fw={700} size="sm" mt={4} mb={6}>
                 {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
                 {formatBytes(proxlane.bandwidth_limit_bytes)}
               </Text>
               <Progress value={bwPct} size="xs" color={bwPct >= 80 ? 'yellow' : 'teal'} />
-              {proxlane.period_resets_at && (
-                <Text size="xs" c="dimmed" className="mono-num" mt={4}>
-                  RESET: {formatDateTime(proxlane.period_resets_at)}
-                </Text>
-              )}
             </Paper>
           </SimpleGrid>
 

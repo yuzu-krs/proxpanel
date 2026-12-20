@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -41,10 +43,25 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
+	var (
+		rootListen    string
+		rootExtListen string
+		rootDataDir   string
+		rootOpen      bool
+	)
+	autoOpenDefault := len(os.Args) == 1 && (opsOS() == "windows" || opsOS() == "darwin")
+
 	rootCmd := &cobra.Command{
 		Use:   "proxpanel",
-		Short: "Proxpanel - Self-hosted Game Server Management Panel natively integrated with Proxlane",
+		Short: "Proxpanel - Proxlane連携 かんたんセルフホスト型ゲームサーバー管理パネル",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runServerProcess(cmd.Context(), true, rootListen, rootExtListen, rootDataDir, envOr("PROXPANEL_RUNTIME", "auto"), strings.EqualFold(os.Getenv("PROXLANE_MOCK"), "true"), envOr("PROXLANE_API_URL", "https://proxlane.com"), os.Getenv("PROXLANE_BIN"), rootOpen || autoOpenDefault)
+		},
 	}
+	rootCmd.Flags().StringVar(&rootListen, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "管理画面の待受アドレス")
+	rootCmd.Flags().StringVar(&rootExtListen, "external-api-listen", envOr("PROXPANEL_EXTERNAL_LISTEN", "127.0.0.1:8081"), "外部連携API専用アドレス")
+	rootCmd.Flags().StringVar(&rootDataDir, "data-dir", envOr("PROXPANEL_DATA_DIR", "./data"), "データ保存先フォルダ")
+	rootCmd.Flags().BoolVar(&rootOpen, "open", false, "起動時にブラウザで管理画面を自動的に開く")
 
 	rootCmd.AddCommand(
 		newAllInOneCmd(),
@@ -67,6 +84,21 @@ func main() {
 	}
 }
 
+func opsOS() string { return stdruntime.GOOS }
+
+func openBrowserURL(url string) {
+	var cmd *exec.Cmd
+	switch stdruntime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
 func newAllInOneCmd() *cobra.Command {
 	var (
 		listenAddr    string
@@ -76,21 +108,23 @@ func newAllInOneCmd() *cobra.Command {
 		mockPx        bool
 		pxAPIURL      string
 		pxBin         string
+		openBrowser   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "all-in-one",
 		Short: "Run Control Plane (Panel UI/API/SQLite) and Local Node Agent in a single process",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServerProcess(cmd.Context(), true, listenAddr, extListenAddr, dataDir, runtimeMode, mockPx, pxAPIURL, pxBin)
+			return runServerProcess(cmd.Context(), true, listenAddr, extListenAddr, dataDir, runtimeMode, mockPx, pxAPIURL, pxBin, openBrowser)
 		},
 	}
 	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "Admin Panel HTTP listen address (private LAN)")
 	cmd.Flags().StringVar(&extListenAddr, "external-api-listen", envOr("PROXPANEL_EXTERNAL_LISTEN", "127.0.0.1:8081"), "Isolated External API listen address for Proxlane HTTP tunnel")
 	cmd.Flags().StringVar(&dataDir, "data-dir", envOr("PROXPANEL_DATA_DIR", "./data"), "Data directory path")
-	cmd.Flags().StringVar(&runtimeMode, "runtime", envOr("PROXPANEL_RUNTIME", "auto"), "Container runtime (auto|docker|mock)")
+	cmd.Flags().StringVar(&runtimeMode, "runtime", envOr("PROXPANEL_RUNTIME", "auto"), "Container runtime (auto|docker|host|mock)")
 	cmd.Flags().BoolVar(&mockPx, "mock-proxlane", strings.EqualFold(os.Getenv("PROXLANE_MOCK"), "true"), "Enable built-in Proxlane API & CLI mock")
 	cmd.Flags().StringVar(&pxAPIURL, "proxlane-api", envOr("PROXLANE_API_URL", "https://proxlane.com"), "Proxlane Control API base URL")
 	cmd.Flags().StringVar(&pxBin, "proxlane-bin", os.Getenv("PROXLANE_BIN"), "Explicit path to proxlane CLI binary")
+	cmd.Flags().BoolVar(&openBrowser, "open", false, "Open browser automatically after startup")
 	return cmd
 }
 
@@ -107,7 +141,7 @@ func newPanelCmd() *cobra.Command {
 		Use:   "panel",
 		Short: "Run Control Plane only (for multi-node deployments)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServerProcess(cmd.Context(), false, listenAddr, extListenAddr, dataDir, "mock", mockPx, pxAPIURL, pxBin)
+			return runServerProcess(cmd.Context(), false, listenAddr, extListenAddr, dataDir, "mock", mockPx, pxAPIURL, pxBin, false)
 		},
 	}
 	cmd.Flags().StringVar(&listenAddr, "listen", envOr("PROXPANEL_LISTEN", ":8080"), "Admin Panel HTTP listen address (private LAN)")
@@ -125,6 +159,7 @@ func runServerProcess(
 	listenAddr, extListenAddr, dataDir, runtimeMode string,
 	mockPx bool,
 	pxAPIURL, pxBin string,
+	openBrowser bool,
 ) error {
 	ctx, stop := signal.NotifyContext(parentCtx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -213,6 +248,7 @@ func runServerProcess(
 		if localNode != nil {
 			gw.SetLocalNodeID(localNode.ID)
 		}
+		svcContainer.Cfg.RuntimeName = rt.Name()
 		svcContainer.ReconcileAutoStartServers(ctx)
 		svcContainer.StartBackgroundWorkers(ctx)
 		logger.Info("Proxpanel all-in-one initialized",
@@ -257,6 +293,20 @@ func runServerProcess(
 			errCh <- err
 		}
 	}()
+
+	displayURL := "http://127.0.0.1:8080"
+	if strings.HasPrefix(listenAddr, ":") {
+		displayURL = "http://127.0.0.1" + listenAddr
+	} else if !strings.HasPrefix(listenAddr, "http") {
+		displayURL = "http://" + listenAddr
+	}
+	fmt.Printf("\n  Proxpanel v%s が起動しました！\n  管理画面 URL: %s\n\n", Version, displayURL)
+	if openBrowser {
+		go func() {
+			time.Sleep(400 * time.Millisecond)
+			openBrowserURL(displayURL)
+		}()
+	}
 
 	select {
 	case <-ctx.Done():

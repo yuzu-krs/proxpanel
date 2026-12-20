@@ -46,6 +46,7 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"setup_completed":      done,
 		"proxlane_cli_version": s.svc.Cfg.ProxlaneCLIVersion,
+		"runtime_name":         s.svc.Cfg.RuntimeName,
 		"mock_proxlane":        s.svc.Cfg.MockProxlane,
 	})
 }

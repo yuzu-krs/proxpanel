@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   AppShell,
   Badge,
   Box,
@@ -21,9 +22,11 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
+  AlertTriangle,
   Bell,
   Check,
   Copy,
+  ExternalLink,
   FileCode,
   Globe,
   KeyRound,
@@ -31,6 +34,7 @@ import {
   Moon,
   ScrollText,
   Server as ServerIcon,
+  Settings,
   ShieldCheck,
   Sun,
   UserCircle,
@@ -69,6 +73,7 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [setupCompleted, setSetupCompleted] = useState(true);
   const [mockProxlane, setMockProxlane] = useState(false);
+  const [runtimeName, setRuntimeName] = useState('');
   const [user, setUser] = useState<User | null>(null);
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.getItem('proxpanel_lang') === 'en' ? 'en' : 'ja'
@@ -113,11 +118,14 @@ export function App() {
   useEffect(() => {
     (async () => {
       try {
-        const st = await apiFetch<{ setup_completed: boolean; mock_proxlane: boolean }>(
-          '/api/v1/setup/status'
-        );
+        const st = await apiFetch<{
+          setup_completed: boolean;
+          mock_proxlane: boolean;
+          runtime_name?: string;
+        }>('/api/v1/setup/status');
         setSetupCompleted(st.setup_completed);
         setMockProxlane(st.mock_proxlane);
+        setRuntimeName(st.runtime_name || '');
         if (st.setup_completed) {
           const me = await apiFetch<{ user: User }>('/api/v1/auth/me');
           setUser(me.user);
@@ -141,7 +149,7 @@ export function App() {
     return (
       <Box p="xl">
         <Text size="xs" ff="monospace" c="dimmed">
-          Initializing Proxpanel...
+          Proxpanel を読み込んでいます...
         </Text>
       </Box>
     );
@@ -165,22 +173,13 @@ export function App() {
 
   const t = dict[lang];
   const isAdmin = user.global_role === 'admin';
-
-  const navItems: { id: NavPage; label: string; icon: any; adminOnly?: boolean }[] = [
-    { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
-    { id: 'proxlane', label: t.proxlane, icon: Globe, adminOnly: true },
-    { id: 'users', label: t.users, icon: Users, adminOnly: true },
-    { id: 'external-api', label: t.externalApi, icon: KeyRound, adminOnly: true },
-    { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
-    { id: 'notifications', label: t.notifications, icon: Bell, adminOnly: true },
-    { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
-    { id: 'account', label: t.account, icon: UserCircle },
-  ];
+  const advancedPages: NavPage[] = ['notifications', 'users', 'templates', 'external-api', 'audit'];
+  const isAdvancedActive = advancedPages.includes(page);
 
   return (
     <AppShell
       header={{ height: 48 }}
-      navbar={{ width: 224, breakpoint: 'sm', collapsed: { mobile: !mobileOpened } }}
+      navbar={{ width: 228, breakpoint: 'sm', collapsed: { mobile: !mobileOpened } }}
       padding="md"
     >
       <AppShell.Header>
@@ -211,7 +210,7 @@ export function App() {
           <Group gap="xs">
             {proxlane?.configured && (
               <Badge variant="outline" color="teal" className="mono-num" visibleFrom="xs">
-                {proxlane.plan_name.toUpperCase()} · TUNNELS {proxlane.used_tunnels_total}/
+                {proxlane.plan_name.toUpperCase()} · 公開枠 {proxlane.used_tunnels_total}/
                 {proxlane.max_tunnels}
               </Badge>
             )}
@@ -236,30 +235,117 @@ export function App() {
 
       <AppShell.Navbar p="xs">
         <Stack justify="space-between" h="100%">
-          <Stack gap={2}>
-            {navItems
-              .filter((item) => !item.adminOnly || isAdmin)
-              .map((item) => {
-                const Icon = item.icon;
-                const active =
-                  page === item.id || (item.id === 'dashboard' && page === 'server-detail');
-                return (
+          <Stack gap={3}>
+            <NavLink
+              active={page === 'dashboard' || page === 'server-detail'}
+              label={t.dashboard}
+              leftSection={<ServerIcon size={15} />}
+              onClick={() => {
+                setPage('dashboard');
+                closeMobile();
+              }}
+              styles={{
+                root: { borderRadius: 3, padding: '8px 10px' },
+                label: { fontSize: 13, fontWeight: 600 },
+              }}
+            />
+
+            {isAdmin && (
+              <NavLink
+                active={page === 'proxlane'}
+                label={lang === 'ja' ? 'Proxlane 公開設定' : t.proxlane}
+                leftSection={<Globe size={15} />}
+                onClick={() => {
+                  setPage('proxlane');
+                  closeMobile();
+                }}
+                styles={{
+                  root: { borderRadius: 3, padding: '8px 10px' },
+                  label: { fontSize: 13, fontWeight: page === 'proxlane' ? 600 : 500 },
+                }}
+              />
+            )}
+
+            <NavLink
+              active={page === 'account'}
+              label={t.account}
+              leftSection={<UserCircle size={15} />}
+              onClick={() => {
+                setPage('account');
+                closeMobile();
+              }}
+              styles={{
+                root: { borderRadius: 3, padding: '8px 10px' },
+                label: { fontSize: 13, fontWeight: page === 'account' ? 600 : 500 },
+              }}
+            />
+
+            {isAdmin && (
+              <>
+                <Divider my={6} />
+                <NavLink
+                  label={lang === 'ja' ? '詳細・上級者向け設定' : 'Advanced Settings'}
+                  leftSection={<Settings size={14} />}
+                  defaultOpened={isAdvancedActive}
+                  childrenOffset={16}
+                  styles={{
+                    root: { borderRadius: 3, padding: '7px 10px' },
+                    label: { fontSize: 12, color: 'var(--mantine-color-dimmed)' },
+                  }}
+                >
                   <NavLink
-                    key={item.id}
-                    active={active}
-                    label={item.label}
-                    leftSection={<Icon size={15} />}
+                    active={page === 'notifications'}
+                    label={t.notifications}
+                    leftSection={<Bell size={14} />}
                     onClick={() => {
-                      setPage(item.id);
+                      setPage('notifications');
                       closeMobile();
                     }}
-                    styles={{
-                      root: { borderRadius: 3, padding: '7px 10px' },
-                      label: { fontSize: 12.5, fontWeight: active ? 600 : 500 },
-                    }}
+                    styles={{ root: { borderRadius: 3, padding: '6px 8px' }, label: { fontSize: 12 } }}
                   />
-                );
-              })}
+                  <NavLink
+                    active={page === 'users'}
+                    label={t.users}
+                    leftSection={<Users size={14} />}
+                    onClick={() => {
+                      setPage('users');
+                      closeMobile();
+                    }}
+                    styles={{ root: { borderRadius: 3, padding: '6px 8px' }, label: { fontSize: 12 } }}
+                  />
+                  <NavLink
+                    active={page === 'templates'}
+                    label={t.templates}
+                    leftSection={<FileCode size={14} />}
+                    onClick={() => {
+                      setPage('templates');
+                      closeMobile();
+                    }}
+                    styles={{ root: { borderRadius: 3, padding: '6px 8px' }, label: { fontSize: 12 } }}
+                  />
+                  <NavLink
+                    active={page === 'external-api'}
+                    label={lang === 'ja' ? '外部連携 API (事業者用)' : t.externalApi}
+                    leftSection={<KeyRound size={14} />}
+                    onClick={() => {
+                      setPage('external-api');
+                      closeMobile();
+                    }}
+                    styles={{ root: { borderRadius: 3, padding: '6px 8px' }, label: { fontSize: 12 } }}
+                  />
+                  <NavLink
+                    active={page === 'audit'}
+                    label={t.auditLogs}
+                    leftSection={<ScrollText size={14} />}
+                    onClick={() => {
+                      setPage('audit');
+                      closeMobile();
+                    }}
+                    styles={{ root: { borderRadius: 3, padding: '6px 8px' }, label: { fontSize: 12 } }}
+                  />
+                </NavLink>
+              </>
+            )}
           </Stack>
 
           <Box>
@@ -294,7 +380,34 @@ export function App() {
       </AppShell.Navbar>
 
       <AppShell.Main>
-        <Box maw={1240} mx="auto">
+        <Box maw={1200} mx="auto">
+          {!mockProxlane && runtimeName === 'mock-container-runtime' && (
+            <Alert
+              color="yellow"
+              variant="light"
+              icon={<AlertTriangle size={16} />}
+              mb="md"
+              title="Minecraft を動かすための Java がまだインストールされていません"
+            >
+              <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                <Text size="xs">
+                  Java 21（Temurin）をインストールしてから Proxpanel を再起動すると、本物の Minecraft サーバーを起動できるようになります。
+                </Text>
+                <Button
+                  component="a"
+                  href="https://adoptium.net/ja/temurin/releases/?version=21"
+                  target="_blank"
+                  rel="noreferrer"
+                  size="compact-xs"
+                  variant="default"
+                  rightSection={<ExternalLink size={12} />}
+                >
+                  Java 21 を無料ダウンロード
+                </Button>
+              </Group>
+            </Alert>
+          )}
+
           {page === 'dashboard' && (
             <DashboardView
               lang={lang}
@@ -392,18 +505,18 @@ export function App() {
                   <Group gap={6}>
                     <ShieldCheck size={15} color="var(--mantine-color-teal-5)" />
                     <Text fw={600} size="sm">
-                      二要素認証 (TOTP 2FA)
+                      二要素認証 (スマホ認証アプリ)
                     </Text>
                   </Group>
                   <Badge color={user.totp_enabled ? 'teal' : 'gray'} variant="outline">
-                    {user.totp_enabled ? 'ENABLED' : 'DISABLED'}
+                    {user.totp_enabled ? '有効' : '無効'}
                   </Badge>
                 </Group>
 
                 {user.totp_enabled ? (
                   <Stack gap="xs">
                     <Text size="xs" c="dimmed">
-                      現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。
+                      現在二要素認証が有効です。解除する場合は現在のパスワードを入力してください。
                     </Text>
                     <Group gap="xs">
                       <PasswordInput
@@ -423,20 +536,20 @@ export function App() {
                             });
                             setUser(res.user);
                             setTotpDisablePw('');
-                            notify('二要素認証を無効化しました');
+                            notify('二要素認証を解除しました');
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
                         }}
                       >
-                        無効化
+                        解除
                       </Button>
                     </Group>
                   </Stack>
                 ) : totpSecret ? (
                   <Stack gap="xs">
                     <Text size="xs" c="dimmed">
-                      認証アプリ（Google Authenticator / 1Password / Authy）に以下のシークレットキーまたは URI を登録し、6桁コードを入力してください。
+                      認証アプリ（Google Authenticator 等）に以下のキーを登録し、表示された6桁コードを入力してください。
                     </Text>
                     <Group gap={6}>
                       <Code className="mono-num" fw={600}>
@@ -452,7 +565,7 @@ export function App() {
                       <CopyButton value={totpUri}>
                         {({ copied, copy }) => (
                           <Button size="compact-xs" variant="default" onClick={copy}>
-                            {copied ? 'URI コピー済み' : 'otpauth URI コピー'}
+                            {copied ? 'URI コピー済み' : '登録用URIコピー'}
                           </Button>
                         )}
                       </CopyButton>
@@ -460,7 +573,7 @@ export function App() {
                     <Group gap="xs">
                       <TextInput
                         style={{ flex: 1 }}
-                        placeholder="6桁確認コード (例: 123456)"
+                        placeholder="6桁コード (例: 123456)"
                         maxLength={6}
                         value={totpVerifyCode}
                         onChange={(e) => setTotpVerifyCode(e.currentTarget.value)}
@@ -477,20 +590,20 @@ export function App() {
                             setTotpSecret('');
                             setTotpUri('');
                             setTotpVerifyCode('');
-                            notify('二要素認証を有効化しました');
+                            notify('二要素認証を有効にしました');
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
                         }}
                       >
-                        有効化を確定
+                        有効化
                       </Button>
                     </Group>
                   </Stack>
                 ) : (
                   <Group justify="space-between">
                     <Text size="xs" c="dimmed">
-                      RFC 6238 標準の認証アプリによる6桁ワンタイムパスワード保護を追加します。
+                      Google Authenticator 等のアプリを使ったワンタイムコード保護を設定できます（任意）。
                     </Text>
                     <Button
                       variant="default"
@@ -507,15 +620,18 @@ export function App() {
                         }
                       }}
                     >
-                      セットアップ開始
+                      設定する
                     </Button>
                   </Group>
                 )}
               </Paper>
 
               <Paper p="md">
-                <Text fw={600} size="sm" mb="xs">
-                  個人アクセストークン (Client API)
+                <Text fw={600} size="sm" mb={4}>
+                  個人APIトークン（上級者・自動化用）
+                </Text>
+                <Text size="xs" c="dimmed" mb="xs">
+                  外部ツールやスクリプトからパネルを操作する場合のみ発行します。
                 </Text>
                 {issuedPat && (
                   <Code block className="mono-num" mb="xs">
@@ -525,11 +641,12 @@ export function App() {
                 <Group gap="xs">
                   <TextInput
                     style={{ flex: 1 }}
-                    placeholder="Token Name (例: Local CLI)"
+                    placeholder="トークン名 (例: My Script)"
                     value={patName}
                     onChange={(e) => setPatName(e.currentTarget.value)}
                   />
                   <Button
+                    variant="default"
                     onClick={async () => {
                       try {
                         const res = await apiFetch<{ plain_token: string }>('/api/v1/auth/tokens', {
@@ -561,7 +678,7 @@ export function App() {
             refreshData();
             setSelectedServerId(srv.id);
             setPage('server-detail');
-            notify('プロビジョニングを開始しました');
+            notify('サーバーの作成と起動を開始しました！');
           }}
         />
       )}

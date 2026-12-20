@@ -39,8 +39,16 @@ func (c *Container) InitializeSetup(ctx context.Context, in SetupInitInput, ip, 
 		return nil, "", "", domain.ErrForbidden("初期セットアップは既に完了しています。")
 	}
 
+	email := strings.TrimSpace(in.Email)
+	if email == "" {
+		uClean := strings.ToLower(strings.TrimSpace(in.Username))
+		if uClean == "" {
+			uClean = "admin"
+		}
+		email = uClean + "@proxpanel.local"
+	}
 	user, _, err := c.CreateUser(ctx, CreateUserInput{
-		Email:       in.Email,
+		Email:       email,
 		Username:    in.Username,
 		DisplayName: in.DisplayName,
 		Password:    in.Password,

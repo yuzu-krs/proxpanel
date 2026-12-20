@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release-binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: Build Embedded Frontend
+        run: npm --prefix web ci && npm --prefix web run build
+
+      - name: Build Release Binaries
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist-bin
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist-bin/proxpanel-windows-amd64.exe ./cmd/proxpanel
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist-bin/proxpanel-linux-amd64 ./cmd/proxpanel
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist-bin/proxpanel-linux-arm64 ./cmd/proxpanel
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist-bin/proxpanel-darwin-arm64 ./cmd/proxpanel
+          cd dist-bin && sha256sum * > checksums.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-bin/*
+          generate_release_notes: true

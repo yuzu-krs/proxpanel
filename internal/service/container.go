@@ -23,6 +23,7 @@ type Config struct {
 	AllInOne           bool
 	MockProxlane       bool
 	ProxlaneCLIVersion string
+	RuntimeName        string
 	ExternalAPIListen  string
 	DefaultNodeMemMB   int
 	DefaultNodeDiskMB  int

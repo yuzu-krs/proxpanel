@@ -189,17 +189,27 @@ export function DashboardView({
   };
 
   const togglePrimaryTunnel = (srv: Server, checked: boolean) => {
-    if (!checked && srv.status === 'running') {
+    if (srv.status === 'running') {
       askConfirm({
-        title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
-        message: tr(
-          lang,
-          `稼働中のサーバー「${srv.name}」の Proxlane 公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
-          `Disable Proxlane public tunnel for running server "${srv.name}"? External players will be disconnected.`
-        ),
-        confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
-        color: 'yellow',
-        onConfirm: () => execTogglePrimaryTunnel(srv, false),
+        title: checked
+          ? tr(lang, '外部公開トンネルを開始しますか？', 'Enable Public Tunnel?')
+          : tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
+        message: checked
+          ? tr(
+              lang,
+              `稼働中のサーバー「${srv.name}」を Proxlane 経由で外部へ公開します（同時トンネル枠を消費します）。`,
+              `Publish running server "${srv.name}" externally via Proxlane? This will consume a concurrent tunnel slot.`
+            )
+          : tr(
+              lang,
+              `稼働中のサーバー「${srv.name}」の Proxlane 公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
+              `Disable Proxlane public tunnel for running server "${srv.name}"? External players will be disconnected.`
+            ),
+        confirmLabel: checked
+          ? tr(lang, '公開を開始する', 'Enable Tunnel')
+          : tr(lang, '公開を停止する', 'Disable Tunnel'),
+        color: checked ? 'teal' : 'yellow',
+        onConfirm: () => execTogglePrimaryTunnel(srv, checked),
       });
       return;
     }
@@ -739,9 +749,7 @@ export function ProxlaneSettingsModal({
     }
   };
 
-  const saveToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tokenInput.trim()) return;
+  const execSaveToken = async () => {
     setSaving(true);
     try {
       await apiFetch('/api/v1/admin/proxlane/token', {
@@ -756,6 +764,30 @@ export function ProxlaneSettingsModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const saveToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenInput.trim()) return;
+    if (proxlane?.configured) {
+      askConfirm({
+        title: tr(
+          lang,
+          'Automation Token を上書き更新しますか？',
+          'Replace Proxlane Automation Token?'
+        ),
+        message: tr(
+          lang,
+          '現在登録されている Proxlane Automation Token を新しいトークンへ差し替えます。別アカウントのトークンに変更した場合、稼働中のトンネル設定に影響する場合があります。',
+          'Replace the existing Proxlane Automation Token? Switching accounts may affect currently active tunnels and reserved endpoints.'
+        ),
+        confirmLabel: tr(lang, '上書き更新する', 'Replace Token'),
+        color: 'yellow',
+        onConfirm: execSaveToken,
+      });
+      return;
+    }
+    await execSaveToken();
   };
 
   return (
@@ -967,6 +999,13 @@ export function ProxlaneSettingsModal({
               onChange={(val) => {
                 const next = val as 'off' | 'external_api' | 'full_panel';
                 if (next === activeMode) return;
+                const runSwitch = () =>
+                  updateControlPlaneTunnel(
+                    next,
+                    extTunnel?.assignment_mode || 'dynamic',
+                    extTunnel?.reserved_endpoint_id,
+                    extTunnel?.expires_in
+                  );
                 if (next === 'full_panel') {
                   askConfirm({
                     title: tr(
@@ -981,22 +1020,43 @@ export function ProxlaneSettingsModal({
                     ),
                     confirmLabel: tr(lang, 'パネルを公開する', 'Publish Web Panel'),
                     color: 'yellow',
-                    onConfirm: () =>
-                      updateControlPlaneTunnel(
-                        'full_panel',
-                        extTunnel?.assignment_mode || 'dynamic',
-                        extTunnel?.reserved_endpoint_id,
-                        extTunnel?.expires_in
-                      ),
+                    onConfirm: runSwitch,
                   });
                   return;
                 }
-                updateControlPlaneTunnel(
-                  next,
-                  extTunnel?.assignment_mode || 'dynamic',
-                  extTunnel?.reserved_endpoint_id,
-                  extTunnel?.expires_in
-                );
+                if (next === 'external_api') {
+                  askConfirm({
+                    title: tr(
+                      lang,
+                      '外部API専用トンネルを公開しますか？',
+                      'Publish Isolated External API?'
+                    ),
+                    message: tr(
+                      lang,
+                      '外部プロビジョニング API (:8081 /api/external/v1) を Proxlane HTTPS 経由で公開します（HTTP 1枠を消費します）。',
+                      'Expose the isolated External Provisioning API (:8081 /api/external/v1) via Proxlane HTTPS (consumes 1 HTTP slot)?'
+                    ),
+                    confirmLabel: tr(lang, '外部APIを公開する', 'Publish External API'),
+                    color: 'teal',
+                    onConfirm: runSwitch,
+                  });
+                  return;
+                }
+                askConfirm({
+                  title: tr(
+                    lang,
+                    'パネル / 外部API の公開を停止しますか？',
+                    'Stop Control-Plane Public Tunnel?'
+                  ),
+                  message: tr(
+                    lang,
+                    'Proxlane HTTPS 経由での外部アクセスを停止し、LAN 内専用に戻します。外部 URL から操作中の場合は切断されます。',
+                    'Stop the Proxlane HTTPS tunnel and return to private LAN-only access? Remote sessions via the public URL will be disconnected.'
+                  ),
+                  confirmLabel: tr(lang, '公開を停止する', 'Stop Tunnel'),
+                  color: 'yellow',
+                  onConfirm: runSwitch,
+                });
               }}
               data={[
                 {

@@ -218,6 +218,7 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("X-Proxpanel-UI-Build", webui.BuildHash())
 		next.ServeHTTP(w, r)
 	})
 }

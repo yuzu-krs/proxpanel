@@ -8,6 +8,8 @@ export class APIError extends Error {
   }
 }
 
+let activeUIBuildHash: string | null = null;
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers || {});
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -18,6 +20,16 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     ...init,
     headers,
   });
+
+  const serverBuild = resp.headers.get('X-Proxpanel-UI-Build');
+  if (serverBuild) {
+    if (activeUIBuildHash === null) {
+      activeUIBuildHash = serverBuild;
+    } else if (activeUIBuildHash !== serverBuild) {
+      activeUIBuildHash = serverBuild;
+      window.location.reload();
+    }
+  }
 
   if (resp.status === 204) {
     return undefined as T;

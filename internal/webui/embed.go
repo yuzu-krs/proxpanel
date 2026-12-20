@@ -1,14 +1,36 @@
 package webui
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 //go:embed all:dist
 var rawDistFS embed.FS
+
+var (
+	buildHashOnce sync.Once
+	buildHashVal  string
+)
+
+// BuildHash returns a short content hash of the embedded SPA index.html so open browser tabs can detect updates.
+func BuildHash() string {
+	buildHashOnce.Do(func() {
+		b, err := fs.ReadFile(rawDistFS, "dist/index.html")
+		if err != nil {
+			buildHashVal = "dev"
+			return
+		}
+		sum := sha256.Sum256(b)
+		buildHashVal = hex.EncodeToString(sum[:6])
+	})
+	return buildHashVal
+}
 
 // SPAHandler serves the embedded React/Vite SPA and falls back unknown non-API routes to index.html.
 func SPAHandler() http.Handler {

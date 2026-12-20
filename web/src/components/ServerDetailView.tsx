@@ -331,19 +331,49 @@ export function ServerDetailView({
     expiresIn?: string
   ) => {
     const prevPort = srv.ports.find((p) => p.id === portId);
-    if (prevPort?.tunnel_enabled && !enabled && srv.status === 'running') {
-      askConfirm({
-        title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
-        message: tr(
-          lang,
-          `稼働中のサーバー「${srv.name}」の外部公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
-          `Disable public tunnel for running server "${srv.name}"? External players will be disconnected.`
-        ),
-        confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
-        color: 'yellow',
-        onConfirm: () => execUpdatePortTunnel(portId, false, mode, resId, expiresIn),
-      });
-      return;
+    if (srv.status === 'running') {
+      if (prevPort?.tunnel_enabled && !enabled) {
+        askConfirm({
+          title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
+          message: tr(
+            lang,
+            `稼働中のサーバー「${srv.name}」の外部公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
+            `Disable public tunnel for running server "${srv.name}"? External players will be disconnected.`
+          ),
+          confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
+          color: 'yellow',
+          onConfirm: () => execUpdatePortTunnel(portId, false, mode, resId, expiresIn),
+        });
+        return;
+      }
+      if (!prevPort?.tunnel_enabled && enabled) {
+        askConfirm({
+          title: tr(lang, '外部公開トンネルを開始しますか？', 'Enable Public Tunnel?'),
+          message: tr(
+            lang,
+            `稼働中のサーバー「${srv.name}」のポートを Proxlane 経由で外部公開します（同時トンネル枠を消費します）。`,
+            `Publish this port on running server "${srv.name}" via Proxlane? This will consume a concurrent tunnel slot.`
+          ),
+          confirmLabel: tr(lang, '公開を開始する', 'Enable Tunnel'),
+          color: 'teal',
+          onConfirm: () => execUpdatePortTunnel(portId, true, mode, resId, expiresIn),
+        });
+        return;
+      }
+      if (prevPort?.tunnel_enabled && enabled && prevPort.assignment_mode !== mode) {
+        askConfirm({
+          title: tr(lang, '公開アドレス割当方式を切り替えますか？', 'Switch Tunnel Assignment Mode?'),
+          message: tr(
+            lang,
+            '稼働中に割当方式（自動動的 ⇄ 予約固定枠）を変更すると、トンネルが再接続され公開アドレスが変わります。',
+            'Switching assignment mode while running will reconnect the tunnel and change its public address.'
+          ),
+          confirmLabel: tr(lang, '切り替える', 'Switch Mode'),
+          color: 'yellow',
+          onConfirm: () => execUpdatePortTunnel(portId, enabled, mode, resId, expiresIn),
+        });
+        return;
+      }
     }
     execUpdatePortTunnel(portId, enabled, mode, resId, expiresIn);
   };
@@ -821,17 +851,37 @@ export function ServerDetailView({
                             <Button
                               size="compact-xs"
                               variant="subtle"
-                              onClick={async () => {
-                                await apiFetch(`/api/v1/servers/${srv.id}/files/decompress`, {
-                                  method: 'POST',
-                                  body: JSON.stringify({
-                                    archive_path: ent.path,
-                                    destination: curDir,
-                                  }),
-                                });
-                                loadFiles(curDir);
-                                notify(tr(lang, '展開しました', 'Archive extracted'));
-                              }}
+                              onClick={() =>
+                                askConfirm({
+                                  title: tr(
+                                    lang,
+                                    'アーカイブを展開しますか？',
+                                    'Extract Archive Here?'
+                                  ),
+                                  message: tr(
+                                    lang,
+                                    `「${ent.name}」を現在のディレクトリ (${curDir}) に展開します。同名のファイルが存在する場合は上書きされます。`,
+                                    `Extract "${ent.name}" into ${curDir}? Existing files with matching names will be overwritten.`
+                                  ),
+                                  confirmLabel: tr(lang, '展開する', 'Extract'),
+                                  color: 'yellow',
+                                  onConfirm: async () => {
+                                    try {
+                                      await apiFetch(`/api/v1/servers/${srv.id}/files/decompress`, {
+                                        method: 'POST',
+                                        body: JSON.stringify({
+                                          archive_path: ent.path,
+                                          destination: curDir,
+                                        }),
+                                      });
+                                      loadFiles(curDir);
+                                      notify(tr(lang, '展開しました', 'Archive extracted'));
+                                    } catch (ex: any) {
+                                      notify(ex.message, true);
+                                    }
+                                  },
+                                })
+                              }
                             >
                               {tr(lang, '展開', 'Extract')}
                             </Button>
@@ -1062,11 +1112,36 @@ export function ServerDetailView({
                           <ActionIcon
                             size="sm"
                             onClick={async () => {
-                              await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
-                                method: 'PATCH',
-                                body: JSON.stringify({ is_locked: !bk.is_locked }),
-                              });
-                              loadBackups();
+                              const toggleLock = async () => {
+                                try {
+                                  await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({ is_locked: !bk.is_locked }),
+                                  });
+                                  loadBackups();
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              };
+                              if (bk.is_locked) {
+                                askConfirm({
+                                  title: tr(
+                                    lang,
+                                    'バックアップの保護ロックを解除しますか？',
+                                    'Unlock Backup?'
+                                  ),
+                                  message: tr(
+                                    lang,
+                                    `バックアップ「${bk.name}」のロックを解除すると、手動削除や世代管理による自動削除の対象になります。`,
+                                    `Unlocking "${bk.name}" allows it to be deleted manually or rotated out by retention limits.`
+                                  ),
+                                  confirmLabel: tr(lang, 'ロックを解除', 'Unlock'),
+                                  color: 'yellow',
+                                  onConfirm: toggleLock,
+                                });
+                              } else {
+                                await toggleLock();
+                              }
                             }}
                           >
                             {bk.is_locked ? <Unlock size={13} /> : <Lock size={13} />}
@@ -1525,25 +1600,21 @@ export function ServerDetailView({
                                       notify(ex.message, true);
                                     }
                                   };
-                                  if (firstTask?.action_type === 'power') {
-                                    askConfirm({
-                                      title: tr(
-                                        lang,
-                                        '電源操作スケジュールを実行しますか？',
-                                        'Run Power Schedule Now?'
-                                      ),
-                                      message: tr(
-                                        lang,
-                                        `スケジュール「${sc.name}」を今すぐ実行します。`,
-                                        `Trigger schedule "${sc.name}" immediately?`
-                                      ),
-                                      confirmLabel: tr(lang, '今すぐ実行', 'Run Now'),
-                                      color: 'yellow',
-                                      onConfirm: runNow,
-                                    });
-                                  } else {
-                                    runNow();
-                                  }
+                                  askConfirm({
+                                    title: tr(
+                                      lang,
+                                      'スケジュールを今すぐ実行しますか？',
+                                      'Run Schedule Immediately?'
+                                    ),
+                                    message: tr(
+                                      lang,
+                                      `スケジュール「${sc.name}」のタスクを今すぐ実行します。`,
+                                      `Trigger schedule "${sc.name}" immediately?`
+                                    ),
+                                    confirmLabel: tr(lang, '今すぐ実行', 'Run Now'),
+                                    color: firstTask?.action_type === 'power' ? 'yellow' : 'teal',
+                                    onConfirm: runNow,
+                                  });
                                 }}
                               >
                                 {tr(lang, '実行', 'Run Now')}
@@ -1822,18 +1893,38 @@ export function ServerDetailView({
                     {srv.is_suspended ? (
                       <Button
                         color="teal"
-                        onClick={async () => {
-                          const updated = await apiFetch<Server>(
-                            `/api/v1/servers/${srv.id}/unsuspend`,
-                            {
-                              method: 'POST',
-                              body: JSON.stringify({ auto_start: false }),
-                            }
-                          );
-                          setSrv(updated);
-                          onGlobalRefresh();
-                          notify(tr(lang, '一時停止を解除しました', 'Server unsuspended'));
-                        }}
+                        onClick={() =>
+                          askConfirm({
+                            title: tr(
+                              lang,
+                              'サーバーの一時停止 (Suspend) を解除しますか？',
+                              'Unsuspend Server?'
+                            ),
+                            message: tr(
+                              lang,
+                              `サーバー「${srv.name}」の凍結状態を解除し、再び起動・操作できるようにします。`,
+                              `Unsuspend "${srv.name}" so it can be started and operated again?`
+                            ),
+                            confirmLabel: tr(lang, '解除する', 'Unsuspend'),
+                            color: 'teal',
+                            onConfirm: async () => {
+                              try {
+                                const updated = await apiFetch<Server>(
+                                  `/api/v1/servers/${srv.id}/unsuspend`,
+                                  {
+                                    method: 'POST',
+                                    body: JSON.stringify({ auto_start: false }),
+                                  }
+                                );
+                                setSrv(updated);
+                                onGlobalRefresh();
+                                notify(tr(lang, '一時停止を解除しました', 'Server unsuspended'));
+                              } catch (ex: any) {
+                                notify(ex.message, true);
+                              }
+                            },
+                          })
+                        }
                       >
                         {tr(lang, '一時停止解除', 'Unsuspend')}
                       </Button>

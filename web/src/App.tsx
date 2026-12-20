@@ -352,7 +352,9 @@ export function App() {
             />
           )}
 
-          {page === 'users' && isAdmin && <UsersAdminView lang={lang} notify={notify} />}
+          {page === 'users' && isAdmin && (
+            <UsersAdminView currentUser={user} lang={lang} notify={notify} />
+          )}
 
           {page === 'integrations' && isAdmin && (
             <IntegrationsAdminView

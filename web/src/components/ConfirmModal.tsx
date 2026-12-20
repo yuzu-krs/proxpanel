@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { AlertTriangle } from 'lucide-react';
+import { Box, Button, Divider, Group, Modal, Stack, Text, ThemeIcon } from '@mantine/core';
+import { AlertOctagon, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Lang, tr } from '../i18n';
 
 export interface ConfirmOptions {
@@ -35,44 +35,49 @@ export function useConfirmDialog(lang: Lang) {
     }
   };
 
+  const tone = opts?.color || 'red';
+  const StatusIcon =
+    tone === 'teal' ? CheckCircle2 : tone === 'yellow' ? AlertTriangle : AlertOctagon;
+
   const modal = (
     <Modal
       opened={Boolean(opts)}
       onClose={close}
       centered
-      size="sm"
+      size={420}
+      withCloseButton={!loading}
+      overlayProps={{ backgroundOpacity: 0.65, blur: 3 }}
+      styles={{
+        content: {
+          border: '1px solid var(--mantine-color-default-border)',
+        },
+        header: {
+          paddingBottom: 10,
+        },
+      }}
       title={
-        <Group gap={8} wrap="nowrap">
-          <AlertTriangle
-            size={16}
-            color={
-              opts?.color === 'yellow'
-                ? 'var(--mantine-color-yellow-5)'
-                : opts?.color === 'teal'
-                  ? 'var(--mantine-color-teal-5)'
-                  : 'var(--mantine-color-red-5)'
-            }
-          />
-          <Text fw={700} size="sm">
+        <Group gap={10} wrap="nowrap">
+          <ThemeIcon size={28} radius="xs" variant="light" color={tone}>
+            <StatusIcon size={15} />
+          </ThemeIcon>
+          <Text fw={700} size="sm" lh={1.3}>
             {opts?.title}
           </Text>
         </Group>
       }
     >
-      <Stack gap="md">
-        <Text size="xs" c="dimmed" lh={1.6}>
-          {opts?.message}
-        </Text>
-        <Group justify="flex-end" gap="xs">
+      <Stack gap="sm">
+        <Box pl={38}>
+          <Text size="xs" c="dimmed" lh={1.65}>
+            {opts?.message}
+          </Text>
+        </Box>
+        <Divider mt={4} />
+        <Group justify="flex-end" gap={8}>
           <Button variant="default" size="xs" disabled={loading} onClick={close}>
             {tr(lang, 'キャンセル', 'Cancel')}
           </Button>
-          <Button
-            size="xs"
-            color={opts?.color || 'red'}
-            loading={loading}
-            onClick={handleConfirm}
-          >
+          <Button size="xs" color={tone} loading={loading} onClick={handleConfirm}>
             {opts?.confirmLabel || tr(lang, '実行する', 'Confirm')}
           </Button>
         </Group>

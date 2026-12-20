@@ -9,11 +9,12 @@ import {
   Group,
   Paper,
   PasswordInput,
+  SimpleGrid,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
-import { AlertCircle, ExternalLink } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 import { User } from '../types';
 
@@ -24,7 +25,9 @@ export function SetupWizardView({
   mockProxlane: boolean;
   onSuccess: (user: User) => void;
 }) {
+  const [email, setEmail] = useState('admin@example.com');
   const [username, setUsername] = useState('admin');
+  const [displayName, setDisplayName] = useState('Administrator');
   const [password, setPassword] = useState('');
   const [proxlaneToken, setProxlaneToken] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,8 +41,9 @@ export function SetupWizardView({
       const res = await apiFetch<{ user: User }>('/api/v1/setup/initialize', {
         method: 'POST',
         body: JSON.stringify({
+          email,
           username,
-          display_name: username,
+          display_name: displayName,
           password,
           proxlane_token: proxlaneToken,
         }),
@@ -54,21 +58,21 @@ export function SetupWizardView({
 
   return (
     <Center mih="100vh" p="md">
-      <Paper w="100%" maw={460} p="lg">
-        <Group gap="xs" mb={4}>
+      <Paper w="100%" maw={480} p="lg">
+        <Group gap="xs" mb="xs">
           <img
             src="/logo.png"
             alt="Proxpanel"
-            width={26}
-            height={26}
+            width={24}
+            height={24}
             style={{ display: 'block' }}
           />
-          <Text fw={700} size="md">
-            Proxpanel かんたん初期設定
+          <Text fw={700} size="sm" lts="0.02em">
+            Proxpanel // Initial Provisioning
           </Text>
         </Group>
         <Text size="xs" c="dimmed" mb="md">
-          ログイン用のパスワードを決めるだけで、すぐにゲームサーバーを作成できます。
+          初期管理者アカウントを作成し、コントロールプレーンを初期化します。
         </Text>
 
         {err && (
@@ -79,67 +83,67 @@ export function SetupWizardView({
 
         <form onSubmit={handleSubmit}>
           <Stack gap="sm">
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
+              <TextInput
+                label="ユーザー名"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.currentTarget.value)}
+                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+              />
+              <TextInput
+                label="表示名"
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.currentTarget.value)}
+              />
+            </SimpleGrid>
+
             <TextInput
-              label="ログインID（ユーザー名）"
-              description="半角英数字（そのまま admin でもOKです）"
+              label="メールアドレス"
+              type="email"
               required
-              value={username}
-              onChange={(e) => setUsername(e.currentTarget.value)}
+              value={email}
+              onChange={(e) => setEmail(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
 
             <PasswordInput
-              label="パスワード（8文字以上）"
-              placeholder="忘れないパスワードを入力"
+              label="管理者パスワード (8文字以上)"
               required
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
 
-            <Divider my={4} label="ポート開放なしで公開する設定（あとからでもOK）" labelPosition="left" />
+            <Divider my={4} label="Proxlane Tunnel Integration (Optional)" labelPosition="left" />
 
             <Box>
               <Group justify="space-between" mb={4}>
-                <Text size="xs" fw={600}>
-                  Proxlane トークン（任意）
+                <Text size="xs" fw={500}>
+                  PROXLANE_AGENT_TOKEN
                 </Text>
-                {mockProxlane ? (
+                {mockProxlane && (
                   <Anchor
                     component="button"
                     type="button"
                     size="xs"
                     onClick={() => setProxlaneToken('pxl_pro_demo_token_2026')}
                   >
-                    テスト用トークンを入力
-                  </Anchor>
-                ) : (
-                  <Anchor
-                    href="https://proxlane.com/app/tokens#automation"
-                    target="_blank"
-                    rel="noreferrer"
-                    size="xs"
-                  >
-                    <Group gap={3} wrap="nowrap">
-                      <span>Proxlaneでトークンを発行する</span>
-                      <ExternalLink size={11} />
-                    </Group>
+                    開発用モックトークンをセット
                   </Anchor>
                 )}
               </Group>
               <PasswordInput
-                placeholder="Proxlane の Automation Token を貼り付け"
+                placeholder="pxl_..."
                 value={proxlaneToken}
                 onChange={(e) => setProxlaneToken(e.currentTarget.value)}
                 styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
-              <Text size="xs" c="dimmed" mt={4}>
-                ※ 空欄のまま始めて、あとから「Proxlane 公開設定」画面で登録することもできます。
-              </Text>
             </Box>
 
             <Button type="submit" fullWidth loading={loading} mt="xs">
-              設定を完了してパネルを開く
+              初期化して管理コンソールを開く
             </Button>
           </Stack>
         </form>
@@ -149,7 +153,7 @@ export function SetupWizardView({
 }
 
 export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
-  const [identifier, setIdentifier] = useState('admin');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [needsTotp, setNeedsTotp] = useState(false);
@@ -170,7 +174,7 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
       if (ex.code === 'TOTP_REQUIRED') {
         setNeedsTotp(true);
       }
-      setErr(ex.message || 'ログインに失敗しました');
+      setErr(ex.message || '認証に失敗しました');
     } finally {
       setLoading(false);
     }
@@ -192,7 +196,7 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
           </Text>
         </Group>
         <Text size="xs" c="dimmed" mb="md">
-          管理パネルへログイン
+          ゲームサーバー管理コンソールへサインイン
         </Text>
 
         {err && (
@@ -210,7 +214,7 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
         <form onSubmit={handleSubmit}>
           <Stack gap="sm">
             <TextInput
-              label="ログインID（ユーザー名）"
+              label="ユーザー名 / メールアドレス"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.currentTarget.value)}
@@ -230,13 +234,11 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
                 maxLength={6}
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.currentTarget.value)}
-                styles={{
-                  input: { fontFamily: 'var(--mantine-font-family-monospace)', letterSpacing: '0.15em' },
-                }}
+                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', letterSpacing: '0.15em' } }}
               />
             )}
             <Button type="submit" fullWidth loading={loading} mt="xs">
-              ログイン
+              サインイン
             </Button>
           </Stack>
         </form>

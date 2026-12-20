@@ -6,14 +6,12 @@ import {
   Box,
   Button,
   Code,
-  Collapse,
   CopyButton,
   Divider,
   FileButton,
   Grid,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Progress,
   RingProgress,
@@ -26,14 +24,12 @@ import {
   Text,
   Textarea,
   TextInput,
-  UnstyledButton,
+  Tooltip,
 } from '@mantine/core';
 import {
   Archive,
   ArrowLeft,
   Check,
-  ChevronDown,
-  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -46,15 +42,12 @@ import {
   Plus,
   RefreshCw,
   RotateCw,
-  Save,
-  Shield,
   Sliders,
   Square,
   Terminal,
   Trash2,
   Unlock,
   Upload,
-  UserPlus,
   Users,
   Zap,
 } from 'lucide-react';
@@ -108,12 +101,11 @@ export function ServerDetailView({
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupName, setBackupName] = useState('');
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [schedName, setSchedName] = useState('毎日朝4:00 自動バックアップ');
-  const [schedTimingPreset, setSchedTimingPreset] = useState('0 19 * * *');
-  const [schedCron, setSchedCron] = useState('0 19 * * *');
+  const [schedName, setSchedName] = useState('毎日バックアップ');
+  const [schedCron, setSchedCron] = useState('0 4 * * *');
   const [schedOnlineOnly, setSchedOnlineOnly] = useState(false);
   const [schedTaskType, setSchedTaskType] = useState<'backup' | 'command' | 'power'>('backup');
-  const [schedTaskArg, setSchedTaskArg] = useState('自動バックアップ');
+  const [schedTaskArg, setSchedTaskArg] = useState('Daily Backup');
   const [members, setMembers] = useState<ServerMember[]>([]);
   const [inviteIdent, setInviteIdent] = useState('');
   const [inviteRole, setInviteRole] = useState('operator');
@@ -122,17 +114,6 @@ export function ServerDetailView({
   const [editAutoStart, setEditAutoStart] = useState(false);
   const [editAutoRestart, setEditAutoRestart] = useState(true);
   const [editVars, setEditVars] = useState<Record<string, string>>({});
-  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
-
-  // Easy server.properties GUI state
-  const [rawServerProps, setRawServerProps] = useState<string | null>(null);
-  const [mcGamemode, setMcGamemode] = useState('survival');
-  const [mcDifficulty, setMcDifficulty] = useState('normal');
-  const [mcMaxPlayers, setMcMaxPlayers] = useState<number>(20);
-  const [mcViewDistance, setMcViewDistance] = useState('10');
-  const [mcMotd, setMcMotd] = useState('A Minecraft Server');
-  const [mcPvp, setMcPvp] = useState(true);
-  const [mcWhitelist, setMcWhitelist] = useState(false);
 
   const loadServer = async () => {
     try {
@@ -221,46 +202,18 @@ export function ServerDetailView({
     }
   };
 
-  const loadServerProps = async () => {
-    try {
-      const res = await apiFetch<{ content: string }>(
-        `/api/v1/servers/${serverId}/files/content?path=${encodeURIComponent('/server.properties')}`
-      );
-      setRawServerProps(res.content);
-      const map: Record<string, string> = {};
-      res.content.split(/\r?\n/).forEach((line) => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return;
-        const eq = trimmed.indexOf('=');
-        if (eq > 0) {
-          map[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
-        }
-      });
-      if (map['gamemode']) setMcGamemode(map['gamemode']);
-      if (map['difficulty']) setMcDifficulty(map['difficulty']);
-      if (map['max-players']) setMcMaxPlayers(Number(map['max-players']) || 20);
-      if (map['view-distance']) setMcViewDistance(map['view-distance']);
-      if (map['motd'] !== undefined) setMcMotd(map['motd']);
-      if (map['pvp'] !== undefined) setMcPvp(map['pvp'] !== 'false');
-      if (map['white-list'] !== undefined) setMcWhitelist(map['white-list'] === 'true');
-    } catch {
-      setRawServerProps(null);
-    }
-  };
-
   useEffect(() => {
     if (tab === 'files') loadFiles('/');
     if (tab === 'backups') loadBackups();
     if (tab === 'schedules') loadSchedules();
     if (tab === 'members') loadMembers();
-    if (tab === 'settings') loadServerProps();
   }, [tab, serverId]);
 
   if (!srv) {
     return (
       <Paper p="lg">
         <Text size="xs" c="dimmed">
-          サーバー情報を読み込んでいます...
+          Loading instance telemetry...
         </Text>
       </Paper>
     );
@@ -275,18 +228,6 @@ export function ServerDetailView({
         body: JSON.stringify({ action }),
       });
       loadServer();
-    } catch (ex: any) {
-      notify(ex.message, true);
-    }
-  };
-
-  const sendQuickCmd = async (command: string, label: string) => {
-    try {
-      await apiFetch(`/api/v1/servers/${srv.id}/command`, {
-        method: 'POST',
-        body: JSON.stringify({ command }),
-      });
-      notify(`${label} を実行しました`);
     } catch (ex: any) {
       notify(ex.message, true);
     }
@@ -387,8 +328,8 @@ export function ServerDetailView({
                 </Text>
                 <StatusIndicator status={srv.status} suspended={srv.is_suspended} />
               </Group>
-              <Text size="xs" c="dimmed">
-                {srv.template_name || srv.template_slug}
+              <Text size="xs" c="dimmed" className="mono-num">
+                {srv.template_slug} · {srv.docker_image} · ID:{srv.id.slice(-8)}
               </Text>
             </Box>
           </Group>
@@ -421,9 +362,8 @@ export function ServerDetailView({
             </Button>
             <Button
               color="red"
-              variant="subtle"
-              size="xs"
-              leftSection={<Zap size={12} />}
+              variant="outline"
+              leftSection={<Zap size={13} />}
               disabled={srv.status === 'stopped'}
               onClick={() => handlePower('kill')}
             >
@@ -437,28 +377,24 @@ export function ServerDetailView({
             <Divider my="sm" />
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Group gap="xs">
-                <Text size="xs" c="dimmed" fw={600}>
-                  友達に送る公開アドレス:
+                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                  {t.publicAddress}:
                 </Text>
                 {primaryPort.tunnel_enabled ? (
                   <>
-                    <Code className="mono-num" fw={700}>
-                      {primaryPort.public_address ||
-                        (srv.status === 'running'
-                          ? '公開アドレスを取得中...'
-                          : 'サーバーを起動すると表示されます')}
+                    <Code className="mono-num" fw={600}>
+                      {primaryPort.public_address || 'allocating on boot...'}
                     </Code>
                     {primaryPort.public_address && (
                       <CopyButton value={primaryPort.public_address} timeout={1500}>
                         {({ copied, copy }) => (
                           <Button
                             size="compact-xs"
-                            color="teal"
                             variant="light"
                             leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
                             onClick={copy}
                           >
-                            {copied ? t.copied : 'アドレスをコピー'}
+                            {copied ? t.copied : 'COPY'}
                           </Button>
                         )}
                       </CopyButton>
@@ -472,14 +408,14 @@ export function ServerDetailView({
                   </>
                 ) : (
                   <Badge color="gray" variant="outline">
-                    外部公開 OFF
+                    TUNNEL DISABLED
                   </Badge>
                 )}
               </Group>
 
               <Switch
                 size="xs"
-                label="インターネット公開 ON"
+                label={`${t.externalPublish} (${primaryPort.protocol.toUpperCase()}:${primaryPort.container_port})`}
                 checked={primaryPort.tunnel_enabled}
                 onChange={(ev) =>
                   updatePortTunnel(
@@ -534,7 +470,7 @@ export function ServerDetailView({
                 >
                   {logs.length === 0 ? (
                     <Text size="xs" c="dimmed" ff="monospace">
-                      サーバーを起動すると、ここにログがリアルタイム表示されます...
+                      Waiting for container stdout stream...
                     </Text>
                   ) : (
                     logs.map((line, i) => (
@@ -552,8 +488,8 @@ export function ServerDetailView({
                       style={{ flex: 1 }}
                       placeholder={
                         srv.status === 'running'
-                          ? 'コマンドを入力 (例: say こんにちは / list / op 名前)'
-                          : 'サーバー停止中'
+                          ? '> Type server command (list, say, whitelist, stop...)'
+                          : 'Instance offline'
                       }
                       disabled={srv.status !== 'running'}
                       value={cmdInput}
@@ -568,64 +504,10 @@ export function ServerDetailView({
                       }}
                     />
                     <Button type="submit" disabled={srv.status !== 'running'}>
-                      送信
+                      SEND
                     </Button>
                   </Group>
                 </form>
-
-                {/* Beginner Quick Minecraft Actions */}
-                <Group gap={6} mt="xs" wrap="wrap">
-                  <Text size="xs" c="dimmed">
-                    かんたん操作:
-                  </Text>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    leftSection={<Shield size={11} />}
-                    disabled={srv.status !== 'running'}
-                    onClick={() => {
-                      const player = window.prompt('管理者（OP権限）を付与する Minecraft プレイヤー名を入力してください:');
-                      if (player && player.trim()) {
-                        sendQuickCmd(`op ${player.trim()}`, `${player.trim()} へのOP付与`);
-                      }
-                    }}
-                  >
-                    OP権限を付与
-                  </Button>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    leftSection={<UserPlus size={11} />}
-                    disabled={srv.status !== 'running'}
-                    onClick={() => {
-                      const player = window.prompt('ホワイトリストに追加するプレイヤー名を入力してください:');
-                      if (player && player.trim()) {
-                        sendQuickCmd(`whitelist add ${player.trim()}`, `${player.trim()} をホワイトリストに追加`);
-                      }
-                    }}
-                  >
-                    ホワイトリスト追加
-                  </Button>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    disabled={srv.status !== 'running'}
-                    onClick={() =>
-                      sendQuickCmd('gamerule keepInventory true', '死亡時の持ち物ロスト防止 (keepInventory)')
-                    }
-                  >
-                    持ち物ロスト防止ON
-                  </Button>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    leftSection={<Save size={11} />}
-                    disabled={srv.status !== 'running'}
-                    onClick={() => sendQuickCmd('save-all', 'ワールドの手動保存')}
-                  >
-                    ワールド保存
-                  </Button>
-                </Group>
               </Paper>
             </Grid.Col>
 
@@ -634,14 +516,14 @@ export function ServerDetailView({
                 <Paper p="sm">
                   <Group justify="space-between" wrap="nowrap">
                     <Box>
-                      <Text size="xs" c="dimmed" fw={600}>
-                        CPU 使用率
+                      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                        CPU LOAD
                       </Text>
                       <Text className="mono-num" fw={700} size="lg" mt={2}>
                         {cpuVal.toFixed(1)}%
                       </Text>
                       <Text size="xs" c="dimmed" className="mono-num">
-                        上限: {srv.cpu_limit_percent}%
+                        LIMIT: {srv.cpu_limit_percent}%
                       </Text>
                     </Box>
                     <RingProgress
@@ -660,14 +542,14 @@ export function ServerDetailView({
                 <Paper p="sm">
                   <Group justify="space-between" wrap="nowrap">
                     <Box>
-                      <Text size="xs" c="dimmed" fw={600}>
-                        メモリ使用量
+                      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                        MEMORY
                       </Text>
                       <Text className="mono-num" fw={700} size="lg" mt={2}>
                         {formatBytes(memBytes)}
                       </Text>
                       <Text size="xs" c="dimmed" className="mono-num">
-                        割当: {Math.round((srv.memory_limit_mb / 1024) * 10) / 10} GB
+                        LIMIT: {srv.memory_limit_mb} MB
                       </Text>
                     </Box>
                     <RingProgress
@@ -685,24 +567,26 @@ export function ServerDetailView({
 
                 <Paper p="sm">
                   <Group justify="space-between" mb={4}>
-                    <Text size="xs" c="dimmed" fw={600}>
-                      ワールド・ディスク容量
+                    <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                      VOLUME STORAGE
                     </Text>
                     <Text size="xs" className="mono-num" fw={600}>
-                      {formatBytes(diskBytes)} / {Math.round(srv.disk_limit_mb / 1024)} GB
+                      {formatBytes(diskBytes)} / {srv.disk_limit_mb} MB
                     </Text>
                   </Group>
                   <Progress value={diskGauge} size="sm" color="teal" />
                 </Paper>
 
                 <Paper p="sm">
-                  <Text size="xs" c="dimmed" fw={600}>
-                    稼働時間
+                  <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                    NETWORK I/O & UPTIME
                   </Text>
                   <Text className="mono-num" size="sm" fw={600} mt={4}>
-                    {srv.status === 'running' && stats?.uptime_seconds
-                      ? `${Math.floor(stats.uptime_seconds / 60)}分 ${stats.uptime_seconds % 60}秒`
-                      : '停止中'}
+                    RX {formatBytes(stats?.net_rx_bytes || 0)} · TX{' '}
+                    {formatBytes(stats?.net_tx_bytes || 0)}
+                  </Text>
+                  <Text size="xs" c="dimmed" className="mono-num" mt={2}>
+                    UPTIME: {stats?.uptime_seconds ? `${stats.uptime_seconds}s` : 'OFFLINE'}
                   </Text>
                 </Paper>
               </Stack>
@@ -713,36 +597,20 @@ export function ServerDetailView({
         {/* Tab 2: File Manager */}
         <Tabs.Panel value="files" pt="md">
           <Paper p="sm">
-            <Group justify="space-between" mb="sm" wrap="wrap" gap="xs">
+            <Group justify="space-between" mb="sm">
               <Group gap={6}>
-                <Button
-                  size="compact-xs"
-                  variant={curDir === '/' ? 'light' : 'default'}
+                <Anchor
+                  component="button"
+                  size="xs"
+                  ff="monospace"
+                  fw={600}
                   onClick={() => loadFiles('/')}
                 >
-                  ルート (/)
-                </Button>
-                {entries.some((e) => e.is_dir && e.name === 'plugins') && curDir === '/' && (
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    onClick={() => loadFiles('/plugins')}
-                  >
-                    plugins（プラグイン入替）
-                  </Button>
-                )}
-                {entries.some((e) => e.is_dir && e.name === 'mods') && curDir === '/' && (
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    onClick={() => loadFiles('/mods')}
-                  >
-                    mods（Mod入替）
-                  </Button>
-                )}
+                  /data
+                </Anchor>
                 {curDir !== '/' && (
                   <Text size="xs" ff="monospace" c="dimmed">
-                    現在地: {curDir}
+                    {curDir}
                   </Text>
                 )}
               </Group>
@@ -765,7 +633,7 @@ export function ServerDetailView({
                   variant="default"
                   leftSection={<FolderPlus size={13} />}
                   onClick={async () => {
-                    const dname = window.prompt('新規フォルダ名');
+                    const dname = window.prompt('新規ディレクトリ名');
                     if (!dname) return;
                     const p = curDir === '/' ? `/${dname}` : `${curDir}/${dname}`;
                     await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
@@ -796,7 +664,7 @@ export function ServerDetailView({
                 >
                   {(props) => (
                     <Button {...props} leftSection={<Upload size={13} />}>
-                      ファイルをアップロード
+                      アップロード
                     </Button>
                   )}
                 </FileButton>
@@ -806,12 +674,12 @@ export function ServerDetailView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={80}>種類</Table.Th>
-                  <Table.Th>名前</Table.Th>
-                  <Table.Th w={110}>サイズ</Table.Th>
-                  <Table.Th w={180}>更新日時</Table.Th>
+                  <Table.Th w={70}>TYPE</Table.Th>
+                  <Table.Th>NAME</Table.Th>
+                  <Table.Th w={110}>SIZE</Table.Th>
+                  <Table.Th w={180}>MODIFIED</Table.Th>
                   <Table.Th ta="right" w={120}>
-                    操作
+                    ACTIONS
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -827,12 +695,12 @@ export function ServerDetailView({
                   >
                     <Table.Td>
                       <Badge size="xs" color="gray" variant="outline">
-                        戻る
+                        DIR
                       </Badge>
                     </Table.Td>
                     <Table.Td colSpan={4}>
                       <Text size="xs" ff="monospace">
-                        ..（上のフォルダへ戻る）
+                        ..
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -841,7 +709,7 @@ export function ServerDetailView({
                   <Table.Tr key={ent.path}>
                     <Table.Td>
                       <Badge size="xs" color={ent.is_dir ? 'teal' : 'gray'} variant="outline">
-                        {ent.is_dir ? 'フォルダ' : 'ファイル'}
+                        {ent.is_dir ? 'DIR' : 'FILE'}
                       </Badge>
                     </Table.Td>
                     <Table.Td style={{ cursor: 'pointer' }} onClick={() => openEditor(ent)}>
@@ -944,13 +812,14 @@ export function ServerDetailView({
         {/* Tab 3: Backups */}
         <Tabs.Panel value="backups" pt="md">
           <Paper p="sm">
-            <Group justify="space-between" mb="sm" wrap="wrap" gap="xs">
+            <Group justify="space-between" mb="sm">
               <Text size="xs" c="dimmed">
-                最大 <span className="mono-num">{srv.max_backups}</span> 件まで自動保管（鍵マークで保護したものは消えません）
+                世代ローテーション上限: <span className="mono-num">{srv.max_backups}</span>{' '}
+                世代（保護ロック済みを除く）
               </Text>
               <Group gap="xs">
                 <TextInput
-                  placeholder="メモ名 (例: 大型建築前)"
+                  placeholder="バックアップ名 (任意)"
                   value={backupName}
                   onChange={(e) => setBackupName(e.currentTarget.value)}
                 />
@@ -969,7 +838,7 @@ export function ServerDetailView({
                     }
                   }}
                 >
-                  今すぐバックアップ作成
+                  スナップショット作成
                 </Button>
               </Group>
             </Group>
@@ -977,20 +846,21 @@ export function ServerDetailView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>バックアップ名</Table.Th>
-                  <Table.Th w={110}>サイズ</Table.Th>
-                  <Table.Th w={180}>作成日時</Table.Th>
+                  <Table.Th>NAME</Table.Th>
+                  <Table.Th w={110}>SIZE</Table.Th>
+                  <Table.Th w={160}>SHA-256</Table.Th>
+                  <Table.Th w={180}>CREATED</Table.Th>
                   <Table.Th ta="right" w={190}>
-                    操作
+                    ACTIONS
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {backups.length === 0 ? (
                   <Table.Tr>
-                    <Table.Td colSpan={4} ta="center">
+                    <Table.Td colSpan={5} ta="center">
                       <Text size="xs" c="dimmed" py="sm">
-                        まだバックアップがありません
+                        バックアップがありません
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -1004,7 +874,7 @@ export function ServerDetailView({
                           </Text>
                           {bk.is_locked && (
                             <Badge size="xs" color="yellow" variant="outline">
-                              保護中
+                              LOCKED
                             </Badge>
                           )}
                         </Group>
@@ -1013,6 +883,9 @@ export function ServerDetailView({
                         <Text size="xs" className="mono-num">
                           {formatBytes(bk.size_bytes)}
                         </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Code className="mono-num">{bk.checksum_sha256.slice(0, 12)}</Code>
                       </Table.Td>
                       <Table.Td>
                         <Text size="xs" className="mono-num" c="dimmed">
@@ -1038,19 +911,19 @@ export function ServerDetailView({
                             color="yellow"
                             variant="light"
                             onClick={async () => {
-                              if (!window.confirm('この時点のワールドデータに復元しますか？')) return;
+                              if (!window.confirm('このバックアップで復元しますか？')) return;
                               try {
                                 await apiFetch(
                                   `/api/v1/servers/${srv.id}/backups/${bk.id}/restore`,
                                   { method: 'POST' }
                                 );
-                                notify('バックアップから復元しました');
+                                notify('復元しました');
                               } catch (ex: any) {
                                 notify(ex.message, true);
                               }
                             }}
                           >
-                            復元する
+                            復元
                           </Button>
                           <ActionIcon
                             size="sm"
@@ -1086,14 +959,14 @@ export function ServerDetailView({
               <Table>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>用途</Table.Th>
-                    <Table.Th w={110}>内部ポート</Table.Th>
-                    <Table.Th>公開アドレス</Table.Th>
-                    <Table.Th w={160}>割当方式</Table.Th>
-                    <Table.Th w={210}>固定アドレス選択</Table.Th>
-                    <Table.Th w={140}>公開期限</Table.Th>
+                    <Table.Th>PORT NAME</Table.Th>
+                    <Table.Th w={110}>CONTAINER</Table.Th>
+                    <Table.Th>PUBLIC ADDRESS</Table.Th>
+                    <Table.Th w={135}>MODE</Table.Th>
+                    <Table.Th w={200}>RESERVED ENDPOINT</Table.Th>
+                    <Table.Th w={140}>EXPIRY (期限)</Table.Th>
                     <Table.Th ta="right" w={90}>
-                      公開ON/OFF
+                      PUBLISH
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -1138,8 +1011,8 @@ export function ServerDetailView({
                               )
                             }
                             data={[
-                              { value: 'dynamic', label: 'おまかせ（自動）' },
-                              { value: 'reserved', label: '固定アドレス' },
+                              { value: 'dynamic', label: 'Dynamic' },
+                              { value: 'reserved', label: 'Reserved' },
                             ]}
                           />
                         </Table.Td>
@@ -1164,7 +1037,7 @@ export function ServerDetailView({
                             />
                           ) : (
                             <Text size="xs" c="dimmed">
-                              起動ごとに自動割当
+                              Random Ephemeral
                             </Text>
                           )}
                         </Table.Td>
@@ -1182,11 +1055,11 @@ export function ServerDetailView({
                             }
                             data={[
                               { value: '', label: '無期限' },
-                              { value: '1h', label: '1時間だけ' },
-                              { value: '3h', label: '3時間だけ' },
-                              { value: '6h', label: '6時間だけ' },
-                              { value: '24h', label: '24時間だけ' },
-                              { value: '7d', label: '7日間だけ' },
+                              { value: '1h', label: '1時間 (1h)' },
+                              { value: '3h', label: '3時間 (3h)' },
+                              { value: '6h', label: '6時間 (6h)' },
+                              { value: '24h', label: '24時間 (24h)' },
+                              { value: '7d', label: '7日間 (7d)' },
                             ]}
                           />
                         </Table.Td>
@@ -1230,7 +1103,7 @@ export function ServerDetailView({
                   );
                   setMembers(res.data);
                   setInviteIdent('');
-                  notify('共同管理者を設定しました');
+                  notify('サブユーザーを設定しました');
                 } catch (ex: any) {
                   notify(ex.message, true);
                 }
@@ -1240,7 +1113,7 @@ export function ServerDetailView({
                 <TextInput
                   style={{ flex: 1 }}
                   required
-                  placeholder="招待するユーザーID"
+                  placeholder="ユーザー名 または メールアドレス"
                   value={inviteIdent}
                   onChange={(e) => setInviteIdent(e.currentTarget.value)}
                 />
@@ -1249,31 +1122,32 @@ export function ServerDetailView({
                   value={inviteRole}
                   onChange={(v) => v && setInviteRole(v)}
                   data={[
-                    { value: 'operator', label: '運営担当 (起動・コマンド)' },
-                    { value: 'developer', label: '編集担当 (ファイル・設定)' },
-                    { value: 'viewer', label: '閲覧のみ' },
+                    { value: 'operator', label: 'Operator (操作・公開)' },
+                    { value: 'developer', label: 'Developer (開発・ファイル)' },
+                    { value: 'viewer', label: 'Viewer (閲覧のみ)' },
                   ]}
                 />
-                <Button type="submit">追加</Button>
+                <Button type="submit">招待 / 更新</Button>
               </Group>
             </form>
 
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>ユーザー</Table.Th>
-                  <Table.Th w={160}>権限</Table.Th>
+                  <Table.Th>USER</Table.Th>
+                  <Table.Th>EMAIL</Table.Th>
+                  <Table.Th w={140}>ROLE</Table.Th>
                   <Table.Th ta="right" w={80}>
-                    解除
+                    REMOVE
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {members.length === 0 ? (
                   <Table.Tr>
-                    <Table.Td colSpan={3} ta="center">
+                    <Table.Td colSpan={4} ta="center">
                       <Text size="xs" c="dimmed" py="sm">
-                        共同管理者は登録されていません
+                        サブユーザーは登録されていません
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -1283,6 +1157,11 @@ export function ServerDetailView({
                       <Table.Td>
                         <Text size="xs" ff="monospace" fw={600}>
                           @{m.username}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="xs" ff="monospace" c="dimmed">
+                          {m.email}
                         </Text>
                       </Table.Td>
                       <Table.Td>
@@ -1317,25 +1196,19 @@ export function ServerDetailView({
         <Tabs.Panel value="schedules" pt="md">
           <Stack gap="md">
             <Paper p="md">
-              <Group justify="space-between" mb="xs" wrap="wrap">
-                <Box>
-                  <Text fw={600} size="sm">
-                    自動バックアップ・定期タスク登録
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    難しい設定なしで、毎日のバックアップや定期再起動を自動化できます。
-                  </Text>
-                </Box>
+              <Group justify="space-between" mb="xs">
+                <Text fw={600} size="sm">
+                  定期スケジュール登録 (Cron)
+                </Text>
                 <Group gap={6}>
                   <Button
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('毎日朝4:00 自動バックアップ');
-                      setSchedTimingPreset('0 19 * * *');
-                      setSchedCron('0 19 * * *');
+                      setSchedName('毎日AM4:00バックアップ');
+                      setSchedCron('0 4 * * *');
                       setSchedTaskType('backup');
-                      setSchedTaskArg('自動バックアップ');
+                      setSchedTaskArg('Daily Auto Backup');
                     }}
                   >
                     毎日バックアップ
@@ -1344,23 +1217,21 @@ export function ServerDetailView({
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('1時間おきにワールド保存');
-                      setSchedTimingPreset('0 * * * *');
+                      setSchedName('1時間ごとワールド保存');
                       setSchedCron('0 * * * *');
                       setSchedTaskType('command');
                       setSchedTaskArg('save-all');
                       setSchedOnlineOnly(true);
                     }}
                   >
-                    1時間おき保存
+                    毎時 save-all
                   </Button>
                   <Button
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('毎日朝5:00 定期再起動');
-                      setSchedTimingPreset('0 20 * * *');
-                      setSchedCron('0 20 * * *');
+                      setSchedName('毎日AM5:00定期再起動');
+                      setSchedCron('0 5 * * *');
                       setSchedTaskType('power');
                       setSchedTaskArg('restart');
                       setSchedOnlineOnly(true);
@@ -1379,7 +1250,7 @@ export function ServerDetailView({
                       ? { command: schedTaskArg }
                       : schedTaskType === 'power'
                         ? { action: schedTaskArg || 'restart' }
-                        : { name: schedTaskArg || '自動バックアップ' };
+                        : { name: schedTaskArg || 'Scheduled Backup' };
                   try {
                     await apiFetch(`/api/v1/servers/${srv.id}/schedules`, {
                       method: 'POST',
@@ -1398,7 +1269,7 @@ export function ServerDetailView({
                       }),
                     });
                     loadSchedules();
-                    notify('自動スケジュールを登録しました');
+                    notify('スケジュールを登録しました');
                   } catch (ex: any) {
                     notify(ex.message, true);
                   }
@@ -1406,85 +1277,58 @@ export function ServerDetailView({
               >
                 <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
                   <TextInput
-                    label="名前"
+                    label="スケジュール名"
                     required
                     value={schedName}
                     onChange={(e) => setSchedName(e.currentTarget.value)}
                   />
-                  <Stack gap={4}>
-                    <Select
-                      label="実行するタイミング"
-                      value={schedTimingPreset}
-                      onChange={(v) => {
-                        if (!v) return;
-                        setSchedTimingPreset(v);
-                        if (v !== 'custom') setSchedCron(v);
-                      }}
-                      data={[
-                        { value: '0 19 * * *', label: '毎日 朝 4:00 (日本時間)' },
-                        { value: '0 20 * * *', label: '毎日 朝 5:00 (日本時間)' },
-                        { value: '0 3 * * *', label: '毎日 昼 12:00 (日本時間)' },
-                        { value: '0 */6 * * *', label: '6時間おき' },
-                        { value: '0 * * * *', label: '1時間おき' },
-                        { value: 'custom', label: 'カスタム (Cron式入力)' },
-                      ]}
-                    />
-                    {schedTimingPreset === 'custom' && (
-                      <TextInput
-                        size="xs"
-                        placeholder="Cron (UTC) 例: 0 19 * * *"
-                        value={schedCron}
-                        onChange={(e) => setSchedCron(e.currentTarget.value)}
-                        styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                      />
-                    )}
-                  </Stack>
+                  <TextInput
+                    label="Cron 式 (UTC)"
+                    required
+                    placeholder="0 4 * * *"
+                    value={schedCron}
+                    onChange={(e) => setSchedCron(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
                   <Select
-                    label="やること"
+                    label="アクション種別"
                     value={schedTaskType}
                     onChange={(v) => {
                       if (!v) return;
                       const next = v as 'backup' | 'command' | 'power';
                       setSchedTaskType(next);
                       setSchedTaskArg(
-                        next === 'command' ? 'save-all' : next === 'power' ? 'restart' : '自動バックアップ'
+                        next === 'command' ? 'save-all' : next === 'power' ? 'restart' : 'Auto Backup'
                       );
                     }}
                     data={[
-                      { value: 'backup', label: 'バックアップを作成' },
-                      { value: 'command', label: 'コマンドを送信' },
-                      { value: 'power', label: '再起動・停止' },
+                      { value: 'backup', label: 'バックアップ作成' },
+                      { value: 'command', label: 'コンソールコマンド送信' },
+                      { value: 'power', label: '電源操作 (restart / stop / start)' },
                     ]}
                   />
-                  {schedTaskType === 'power' ? (
-                    <Select
-                      label="電源動作"
-                      value={schedTaskArg}
-                      onChange={(v) => v && setSchedTaskArg(v)}
-                      data={[
-                        { value: 'restart', label: '再起動 (restart)' },
-                        { value: 'stop', label: '停止 (stop)' },
-                        { value: 'start', label: '起動 (start)' },
-                      ]}
-                    />
-                  ) : (
-                    <TextInput
-                      label={schedTaskType === 'command' ? '実行コマンド' : 'バックアップ名'}
-                      value={schedTaskArg}
-                      onChange={(e) => setSchedTaskArg(e.currentTarget.value)}
-                      styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                    />
-                  )}
+                  <TextInput
+                    label={
+                      schedTaskType === 'command'
+                        ? '実行コマンド'
+                        : schedTaskType === 'power'
+                          ? '電源アクション'
+                          : 'バックアップ名'
+                    }
+                    value={schedTaskArg}
+                    onChange={(e) => setSchedTaskArg(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
                 </SimpleGrid>
                 <Group justify="space-between" mt="sm">
                   <Switch
                     size="xs"
-                    label="サーバーが稼働中のときだけ実行する"
+                    label="サーバー稼働中 (running) のみ実行"
                     checked={schedOnlineOnly}
                     onChange={(e) => setSchedOnlineOnly(e.currentTarget.checked)}
                   />
                   <Button type="submit" leftSection={<Plus size={13} />}>
-                    スケジュールを追加
+                    スケジュール追加
                   </Button>
                 </Group>
               </form>
@@ -1494,20 +1338,21 @@ export function ServerDetailView({
               <Table>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>スケジュール名</Table.Th>
-                    <Table.Th>実行内容</Table.Th>
-                    <Table.Th w={180}>次回実行予定</Table.Th>
+                    <Table.Th>SCHEDULE</Table.Th>
+                    <Table.Th w={130}>CRON</Table.Th>
+                    <Table.Th>ACTION</Table.Th>
+                    <Table.Th w={175}>NEXT RUN</Table.Th>
                     <Table.Th ta="right" w={150}>
-                      操作
+                      CONTROLS
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {schedules.length === 0 ? (
                     <Table.Tr>
-                      <Table.Td colSpan={4} ta="center">
+                      <Table.Td colSpan={5} ta="center">
                         <Text size="xs" c="dimmed" py="sm">
-                          まだ自動スケジュールはありません
+                          登録された定期スケジュールはありません
                         </Text>
                       </Table.Td>
                     </Table.Tr>
@@ -1523,10 +1368,13 @@ export function ServerDetailView({
                               </Text>
                               {sc.only_when_online && (
                                 <Badge size="xs" color="gray" variant="outline">
-                                  稼働中のみ
+                                  ONLINE ONLY
                                 </Badge>
                               )}
                             </Group>
+                          </Table.Td>
+                          <Table.Td>
+                            <Code className="mono-num">{sc.cron_expr}</Code>
                           </Table.Td>
                           <Table.Td>
                             {firstTask && (
@@ -1543,7 +1391,7 @@ export function ServerDetailView({
                           </Table.Td>
                           <Table.Td>
                             <Text size="xs" className="mono-num" c="dimmed">
-                              {sc.next_run_at ? formatDateTime(sc.next_run_at) : '一時停止中'}
+                              {sc.next_run_at ? formatDateTime(sc.next_run_at) : 'PAUSED'}
                             </Text>
                           </Table.Td>
                           <Table.Td ta="right">
@@ -1559,13 +1407,13 @@ export function ServerDetailView({
                                       { method: 'POST' }
                                     );
                                     loadSchedules();
-                                    notify('今すぐ実行しました');
+                                    notify('スケジュールを即時実行しました');
                                   } catch (ex: any) {
                                     notify(ex.message, true);
                                   }
                                 }}
                               >
-                                今すぐ実行
+                                実行
                               </Button>
                               <ActionIcon
                                 size="sm"
@@ -1592,195 +1440,52 @@ export function ServerDetailView({
           </Stack>
         </Tabs.Panel>
 
-        {/* Tab 6: Easy Game Settings & Advanced Controls */}
+        {/* Tab 6: Settings & Admin Controls */}
         <Tabs.Panel value="settings" pt="md">
           <Stack gap="md">
-            {/* Beginner-Friendly Minecraft server.properties Editor */}
-            <Paper p="md">
-              <Group justify="space-between" mb="xs">
-                <Box>
-                  <Text fw={600} size="sm">
-                    マイクラかんたんゲーム設定
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    難易度やゲームモード、ホワイトリストなどをテキスト編集なしで切り替えられます（保存後にサーバーを再起動すると反映されます）。
-                  </Text>
-                </Box>
-              </Group>
-
-              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm" mt="sm">
-                <Select
-                  label="ゲームモード"
-                  value={mcGamemode}
-                  onChange={(v) => v && setMcGamemode(v)}
-                  data={[
-                    { value: 'survival', label: 'サバイバル (survival)' },
-                    { value: 'creative', label: 'クリエイティブ (creative)' },
-                    { value: 'adventure', label: 'アドベンチャー (adventure)' },
-                    { value: 'spectator', label: 'スペクテイター (spectator)' },
-                  ]}
-                />
-                <Select
-                  label="難易度"
-                  value={mcDifficulty}
-                  onChange={(v) => v && setMcDifficulty(v)}
-                  data={[
-                    { value: 'peaceful', label: 'ピースフル (敵が出ない)' },
-                    { value: 'easy', label: 'イージー' },
-                    { value: 'normal', label: 'ノーマル (標準)' },
-                    { value: 'hard', label: 'ハード' },
-                  ]}
-                />
-                <NumberInput
-                  label="最大参加人数"
-                  min={1}
-                  max={500}
-                  value={mcMaxPlayers}
-                  onChange={(v) => setMcMaxPlayers(Number(v) || 20)}
-                />
-                <Select
-                  label="描画距離 (重さ調整)"
-                  value={mcViewDistance}
-                  onChange={(v) => v && setMcViewDistance(v)}
-                  data={[
-                    { value: '6', label: '6 チャンク (軽い・低スペック向け)' },
-                    { value: '8', label: '8 チャンク (やや軽い)' },
-                    { value: '10', label: '10 チャンク (標準・おすすめ)' },
-                    { value: '12', label: '12 チャンク (広い)' },
-                    { value: '16', label: '16 チャンク (高負荷)' },
-                  ]}
-                />
-                <TextInput
-                  style={{ gridColumn: 'span 2' }}
-                  label="サーバー説明文 (MOTD)"
-                  value={mcMotd}
-                  onChange={(e) => setMcMotd(e.currentTarget.value)}
-                />
-              </SimpleGrid>
-
-              <Group justify="space-between" mt="md" wrap="wrap">
-                <Group gap="lg">
-                  <Switch
-                    size="xs"
-                    label="プレイヤー同士のダメージ (PvP)"
-                    checked={mcPvp}
-                    onChange={(e) => setMcPvp(e.currentTarget.checked)}
-                  />
-                  <Switch
-                    size="xs"
-                    label="ホワイトリスト制限（許可した人だけ参加可）"
-                    checked={mcWhitelist}
-                    onChange={(e) => setMcWhitelist(e.currentTarget.checked)}
-                  />
-                </Group>
-
-                <Button
-                  onClick={async () => {
-                    const updates: Record<string, string> = {
-                      gamemode: mcGamemode,
-                      difficulty: mcDifficulty,
-                      'max-players': String(mcMaxPlayers),
-                      'view-distance': mcViewDistance,
-                      motd: mcMotd,
-                      pvp: String(mcPvp),
-                      'white-list': String(mcWhitelist),
-                    };
-                    const baseLines = (rawServerProps || '').split(/\r?\n/);
-                    const seen = new Set<string>();
-                    const nextLines = baseLines.map((ln) => {
-                      const trimmed = ln.trim();
-                      if (!trimmed || trimmed.startsWith('#')) return ln;
-                      const eq = trimmed.indexOf('=');
-                      if (eq <= 0) return ln;
-                      const k = trimmed.slice(0, eq).trim();
-                      if (k in updates) {
-                        seen.add(k);
-                        return `${k}=${updates[k]}`;
-                      }
-                      return ln;
-                    });
-                    Object.entries(updates).forEach(([k, v]) => {
-                      if (!seen.has(k)) nextLines.push(`${k}=${v}`);
-                    });
-                    const merged = nextLines.join('\n');
-                    try {
-                      await apiFetch(`/api/v1/servers/${srv.id}/files/content`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ path: '/server.properties', content: merged }),
-                      });
-                      setRawServerProps(merged);
-                      notify('ゲーム設定を保存しました！再起動すると反映されます');
-                    } catch (ex: any) {
-                      notify(ex.message, true);
-                    }
-                  }}
-                >
-                  ゲーム設定を保存する
-                </Button>
-              </Group>
-            </Paper>
-
-            {/* Basic Server Name & Auto-Recovery */}
             <Paper p="md">
               <Text fw={600} size="sm" mb="sm">
-                サーバー名・自動復旧設定
+                起動パラメータ・自動復旧設定
               </Text>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mb="sm">
                 <TextInput
-                  label="パネル上のサーバー表示名"
+                  label="サーバー名"
                   value={editName}
                   onChange={(e) => setEditName(e.currentTarget.value)}
                 />
                 <Group gap="lg" align="flex-end" pb={4}>
                   <Switch
                     size="xs"
-                    label="Proxpanel 起動時に自動で立ち上げる"
+                    label="ホスト起動時に自動起動"
                     checked={editAutoStart}
                     onChange={(e) => setEditAutoStart(e.currentTarget.checked)}
                   />
                   <Switch
                     size="xs"
-                    label="エラー停止時に自動で再起動する"
+                    label="クラッシュ時に自動再起動"
                     checked={editAutoRestart}
                     onChange={(e) => setEditAutoRestart(e.currentTarget.checked)}
                   />
                 </Group>
               </SimpleGrid>
 
-              <Box mt="sm">
-                <UnstyledButton
-                  type="button"
-                  onClick={() => setShowAdvancedSettings((v) => !v)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 4 }}
-                >
-                  {showAdvancedSettings ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <Text size="xs" c="dimmed">
-                    上級者向けの起動引数・環境変数（JVM_FLAGS など）を表示
-                  </Text>
-                </UnstyledButton>
-
-                <Collapse expanded={showAdvancedSettings}>
-                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="xs">
-                    {Object.entries(editVars).map(([k, val]) => (
-                      <TextInput
-                        key={k}
-                        size="xs"
-                        label={k}
-                        value={val}
-                        onChange={(e) => setEditVars({ ...editVars, [k]: e.currentTarget.value })}
-                        styles={{
-                          label: { fontFamily: 'var(--mantine-font-family-monospace)' },
-                          input: { fontFamily: 'var(--mantine-font-family-monospace)' },
-                        }}
-                      />
-                    ))}
-                  </SimpleGrid>
-                </Collapse>
-              </Box>
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                {Object.entries(editVars).map(([k, val]) => (
+                  <TextInput
+                    key={k}
+                    label={k}
+                    value={val}
+                    onChange={(e) => setEditVars({ ...editVars, [k]: e.currentTarget.value })}
+                    styles={{
+                      label: { fontFamily: 'var(--mantine-font-family-monospace)' },
+                      input: { fontFamily: 'var(--mantine-font-family-monospace)' },
+                    }}
+                  />
+                ))}
+              </SimpleGrid>
 
               <Group justify="flex-end" mt="md">
                 <Button
-                  variant="default"
                   onClick={async () => {
                     try {
                       const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}`, {
@@ -1799,7 +1504,7 @@ export function ServerDetailView({
                     }
                   }}
                 >
-                  基本設定を保存
+                  設定を保存
                 </Button>
               </Group>
             </Paper>
@@ -1809,30 +1514,67 @@ export function ServerDetailView({
                 <Group justify="space-between" wrap="wrap">
                   <Box>
                     <Text fw={600} size="sm" c="red">
-                      サーバーの再インストール・削除
+                      管理者ライフサイクル操作
                     </Text>
                     <Text size="xs" c="dimmed">
-                      サーバー削除を行うとワールドデータを含め完全に消去されます。事前にバックアップを取ることをおすすめします。
+                      Suspend 実行時はコンテナと Proxlane トンネルを即時停止し、同時接続枠を解放します。
                     </Text>
                   </Box>
                   <Group gap="xs">
+                    {srv.is_suspended ? (
+                      <Button
+                        color="teal"
+                        onClick={async () => {
+                          const updated = await apiFetch<Server>(
+                            `/api/v1/servers/${srv.id}/unsuspend`,
+                            {
+                              method: 'POST',
+                              body: JSON.stringify({ auto_start: false }),
+                            }
+                          );
+                          setSrv(updated);
+                          onGlobalRefresh();
+                          notify('サスペンドを解除しました');
+                        }}
+                      >
+                        Unsuspend
+                      </Button>
+                    ) : (
+                      <Button
+                        color="yellow"
+                        variant="outline"
+                        onClick={async () => {
+                          const updated = await apiFetch<Server>(
+                            `/api/v1/servers/${srv.id}/suspend`,
+                            {
+                              method: 'POST',
+                              body: JSON.stringify({ reason: 'manual_admin_suspend' }),
+                            }
+                          );
+                          setSrv(updated);
+                          onGlobalRefresh();
+                          notify('サスペンドしました');
+                        }}
+                      >
+                        Suspend (一時停止)
+                      </Button>
+                    )}
+
                     <Button
                       variant="default"
-                      size="xs"
                       leftSection={<RefreshCw size={13} />}
                       onClick={async () => {
-                        if (!window.confirm('サーバー本体 JAR を再ダウンロードしますか？')) return;
+                        if (!window.confirm('インストーラーを再実行しますか？')) return;
                         await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, { method: 'POST' });
                         loadServer();
                         notify('再インストールを開始しました');
                       }}
                     >
-                      本体を再ダウンロード
+                      再インストール
                     </Button>
 
                     <Button
                       color="red"
-                      size="xs"
                       onClick={async () => {
                         if (
                           !window.confirm(`サーバー「${srv.name}」と全データを完全に削除しますか？`)
@@ -1842,7 +1584,7 @@ export function ServerDetailView({
                         onServerDeleted();
                       }}
                     >
-                      サーバーを削除
+                      サーバー削除
                     </Button>
                   </Group>
                 </Group>

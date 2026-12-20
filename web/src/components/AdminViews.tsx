@@ -36,6 +36,7 @@ import {
   WebhookEndpoint,
 } from '../types';
 import { formatDateTime, Lang, tr } from '../i18n';
+import { useConfirmDialog } from './ConfirmModal';
 import { TunnelStatusTag } from './DashboardAndWizard';
 
 // --- 1. Users Admin Table ---
@@ -47,6 +48,7 @@ export function UsersAdminView({
   lang?: Lang;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
   const [users, setUsers] = useState<User[]>([]);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -187,18 +189,30 @@ export function UsersAdminView({
                     <Button
                       size="compact-xs"
                       variant="default"
-                      onClick={async () => {
-                        try {
-                          await apiFetch(`/api/v1/admin/users/${u.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({
-                              global_role: u.global_role === 'admin' ? 'user' : 'admin',
-                            }),
-                          });
-                          load();
-                        } catch (ex: any) {
-                          notify(ex.message, true);
-                        }
+                      onClick={() => {
+                        const nextRole = u.global_role === 'admin' ? 'user' : 'admin';
+                        askConfirm({
+                          title: tr(lang, 'ユーザー権限を変更しますか？', 'Change User Role?'),
+                          message: tr(
+                            lang,
+                            `@${u.username} のグローバル権限を「${u.global_role.toUpperCase()}」から「${nextRole.toUpperCase()}」へ変更します。`,
+                            `Change @${u.username}'s global role from ${u.global_role.toUpperCase()} to ${nextRole.toUpperCase()}?`
+                          ),
+                          confirmLabel: tr(lang, '権限を変更する', 'Change Role'),
+                          color: 'yellow',
+                          onConfirm: async () => {
+                            try {
+                              await apiFetch(`/api/v1/admin/users/${u.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ global_role: nextRole }),
+                              });
+                              load();
+                              notify(tr(lang, 'ユーザー権限を更新しました', 'User role updated'));
+                            } catch (ex: any) {
+                              notify(ex.message, true);
+                            }
+                          },
+                        });
                       }}
                     >
                       {tr(lang, '権限切替', 'Toggle Role')}
@@ -207,14 +221,36 @@ export function UsersAdminView({
                       size="compact-xs"
                       variant="default"
                       onClick={async () => {
-                        try {
-                          await apiFetch(`/api/v1/admin/users/${u.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ is_active: !u.is_active }),
+                        const run = async () => {
+                          try {
+                            await apiFetch(`/api/v1/admin/users/${u.id}`, {
+                              method: 'PATCH',
+                              body: JSON.stringify({ is_active: !u.is_active }),
+                            });
+                            load();
+                            notify(
+                              u.is_active
+                                ? tr(lang, 'ユーザーを停止しました', 'User disabled')
+                                : tr(lang, 'ユーザーを有効化しました', 'User enabled')
+                            );
+                          } catch (ex: any) {
+                            notify(ex.message, true);
+                          }
+                        };
+                        if (u.is_active) {
+                          askConfirm({
+                            title: tr(lang, 'ユーザーを停止しますか？', 'Disable User Account?'),
+                            message: tr(
+                              lang,
+                              `@${u.username} のアカウントを停止すると、このユーザーはパネルへログインできなくなります。`,
+                              `Disabling @${u.username} will prevent them from signing in to Proxpanel.`
+                            ),
+                            confirmLabel: tr(lang, '停止する', 'Disable User'),
+                            color: 'yellow',
+                            onConfirm: run,
                           });
-                          load();
-                        } catch (ex: any) {
-                          notify(ex.message, true);
+                        } else {
+                          await run();
                         }
                       }}
                     >
@@ -224,24 +260,27 @@ export function UsersAdminView({
                       size="sm"
                       color="red"
                       variant="subtle"
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            tr(
-                              lang,
-                              `${u.username} を削除しますか？`,
-                              `Delete user ${u.username}?`
-                            )
-                          )
-                        )
-                          return;
-                        try {
-                          await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
-                          load();
-                        } catch (ex: any) {
-                          notify(ex.message, true);
-                        }
-                      }}
+                      onClick={() =>
+                        askConfirm({
+                          title: tr(lang, 'ユーザーを削除しますか？', 'Delete User?'),
+                          message: tr(
+                            lang,
+                            `@${u.username} (${u.email}) を完全に削除します。この操作は取り消せません。`,
+                            `Permanently delete user @${u.username} (${u.email})? This action cannot be undone.`
+                          ),
+                          confirmLabel: tr(lang, '削除する', 'Delete User'),
+                          color: 'red',
+                          onConfirm: async () => {
+                            try {
+                              await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
+                              load();
+                              notify(tr(lang, 'ユーザーを削除しました', 'User deleted'));
+                            } catch (ex: any) {
+                              notify(ex.message, true);
+                            }
+                          },
+                        })
+                      }
                     >
                       <Trash2 size={13} />
                     </ActionIcon>
@@ -252,6 +291,7 @@ export function UsersAdminView({
           </Table.Tbody>
         </Table>
       </Paper>
+      {confirmModal}
     </Stack>
   );
 }
@@ -269,6 +309,7 @@ export function IntegrationsAdminView({
   onOpenProxlaneSettings: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
   const [subTab, setSubTab] = useState<string>('api');
 
   // Application API keys
@@ -576,12 +617,35 @@ export function IntegrationsAdminView({
                               size="compact-xs"
                               color="yellow"
                               variant="outline"
-                              onClick={async () => {
-                                await apiFetch(`/api/v1/admin/external-keys/${k.id}/revoke`, {
-                                  method: 'POST',
-                                });
-                                loadAll();
-                              }}
+                              onClick={() =>
+                                askConfirm({
+                                  title: tr(
+                                    lang,
+                                    'API キーを失効させますか？',
+                                    'Revoke Application API Key?'
+                                  ),
+                                  message: tr(
+                                    lang,
+                                    `「${k.name}」(${k.key_prefix}...) を失効させると、このキーを使用している外部システムからの API 呼び出しは即座に拒否されます。`,
+                                    `Revoking "${k.name}" (${k.key_prefix}...) will immediately block external API requests using this key.`
+                                  ),
+                                  confirmLabel: tr(lang, '失効させる', 'Revoke Key'),
+                                  color: 'yellow',
+                                  onConfirm: async () => {
+                                    try {
+                                      await apiFetch(`/api/v1/admin/external-keys/${k.id}/revoke`, {
+                                        method: 'POST',
+                                      });
+                                      loadAll();
+                                      notify(
+                                        tr(lang, 'API キーを失効させました', 'API key revoked')
+                                      );
+                                    } catch (ex: any) {
+                                      notify(ex.message, true);
+                                    }
+                                  },
+                                })
+                              }
                             >
                               {tr(lang, '失効', 'Revoke')}
                             </Button>
@@ -590,12 +654,33 @@ export function IntegrationsAdminView({
                             size="sm"
                             color="red"
                             variant="subtle"
-                            onClick={async () => {
-                              await apiFetch(`/api/v1/admin/external-keys/${k.id}`, {
-                                method: 'DELETE',
-                              });
-                              loadAll();
-                            }}
+                            onClick={() =>
+                              askConfirm({
+                                title: tr(
+                                  lang,
+                                  'API キーを削除しますか？',
+                                  'Delete Application API Key?'
+                                ),
+                                message: tr(
+                                  lang,
+                                  `「${k.name}」(${k.key_prefix}...) を完全に削除します。この操作は取り消せません。`,
+                                  `Permanently delete API key "${k.name}" (${k.key_prefix}...)? This action cannot be undone.`
+                                ),
+                                confirmLabel: tr(lang, '削除する', 'Delete Key'),
+                                color: 'red',
+                                onConfirm: async () => {
+                                  try {
+                                    await apiFetch(`/api/v1/admin/external-keys/${k.id}`, {
+                                      method: 'DELETE',
+                                    });
+                                    loadAll();
+                                    notify(tr(lang, 'API キーを削除しました', 'API key deleted'));
+                                  } catch (ex: any) {
+                                    notify(ex.message, true);
+                                  }
+                                },
+                              })
+                            }
                           >
                             <Trash2 size={13} />
                           </ActionIcon>
@@ -907,10 +992,33 @@ export function IntegrationsAdminView({
                           size="sm"
                           color="red"
                           variant="subtle"
-                          onClick={async () => {
-                            await apiFetch(`/api/v1/admin/webhooks/${wh.id}`, { method: 'DELETE' });
-                            loadAll();
-                          }}
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(
+                                lang,
+                                'Outbound Webhook を削除しますか？',
+                                'Delete Outbound Webhook?'
+                              ),
+                              message: tr(
+                                lang,
+                                `「${wh.name}」(${wh.target_url}) へのイベント配信を停止し、登録を削除します。`,
+                                `Stop delivering events to "${wh.name}" (${wh.target_url}) and delete this webhook?`
+                              ),
+                              confirmLabel: tr(lang, '削除する', 'Delete Webhook'),
+                              color: 'red',
+                              onConfirm: async () => {
+                                try {
+                                  await apiFetch(`/api/v1/admin/webhooks/${wh.id}`, {
+                                    method: 'DELETE',
+                                  });
+                                  loadAll();
+                                  notify(tr(lang, 'Webhook を削除しました', 'Webhook deleted'));
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            })
+                          }
                         >
                           <Trash2 size={13} />
                         </ActionIcon>
@@ -941,6 +1049,7 @@ export function IntegrationsAdminView({
           </Stack>
         </Tabs.Panel>
       </Tabs>
+      {confirmModal}
     </Stack>
   );
 }
@@ -954,6 +1063,7 @@ export function TemplatesAdminView({
   lang?: Lang;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
   const [templates, setTemplates] = useState<GameTemplate[]>([]);
   const [yamlText, setYamlText] = useState('');
   const [showImport, setShowImport] = useState(false);
@@ -1074,14 +1184,35 @@ export function TemplatesAdminView({
                       size="sm"
                       color="red"
                       variant="subtle"
-                      onClick={async () => {
-                        try {
-                          await apiFetch(`/api/v1/admin/templates/${t.id}`, { method: 'DELETE' });
-                          load();
-                        } catch (ex: any) {
-                          notify(ex.message, true);
-                        }
-                      }}
+                      onClick={() =>
+                        askConfirm({
+                          title: tr(
+                            lang,
+                            'カスタムテンプレートを削除しますか？',
+                            'Delete Custom Template?'
+                          ),
+                          message: tr(
+                            lang,
+                            `テンプレート「${t.name}」(${t.slug}) を削除します。この操作は取り消せません。`,
+                            `Delete custom template "${t.name}" (${t.slug})? This action cannot be undone.`
+                          ),
+                          confirmLabel: tr(lang, '削除する', 'Delete Template'),
+                          color: 'red',
+                          onConfirm: async () => {
+                            try {
+                              await apiFetch(`/api/v1/admin/templates/${t.id}`, {
+                                method: 'DELETE',
+                              });
+                              load();
+                              notify(
+                                tr(lang, 'テンプレートを削除しました', 'Custom template deleted')
+                              );
+                            } catch (ex: any) {
+                              notify(ex.message, true);
+                            }
+                          },
+                        })
+                      }
                     >
                       <Trash2 size={13} />
                     </ActionIcon>
@@ -1092,6 +1223,7 @@ export function TemplatesAdminView({
           </Table.Tbody>
         </Table>
       </Paper>
+      {confirmModal}
     </Stack>
   );
 }

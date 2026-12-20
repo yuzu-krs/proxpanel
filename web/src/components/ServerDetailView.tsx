@@ -64,6 +64,7 @@ import {
 } from '../types';
 import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
 import { StatusIndicator, TunnelStatusTag } from './DashboardAndWizard';
+import { useConfirmDialog } from './ConfirmModal';
 
 export function ServerDetailView({
   lang,
@@ -96,6 +97,9 @@ export function ServerDetailView({
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState('');
+  const [createItemKind, setCreateItemKind] = useState<'file' | 'dir' | null>(null);
+  const [createItemName, setCreateItemName] = useState('');
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupName, setBackupName] = useState('');
@@ -222,7 +226,7 @@ export function ServerDetailView({
 
   const primaryPort = srv.ports.find((p) => p.is_primary) || srv.ports[0];
 
-  const handlePower = async (action: string) => {
+  const execPower = async (action: string) => {
     try {
       await apiFetch(`/api/v1/servers/${srv.id}/power`, {
         method: 'POST',
@@ -232,6 +236,52 @@ export function ServerDetailView({
     } catch (ex: any) {
       notify(ex.message, true);
     }
+  };
+
+  const handlePower = (action: string) => {
+    if (action === 'kill') {
+      askConfirm({
+        title: tr(lang, 'サーバーを強制終了 (Kill) しますか？', 'Force Kill Server?'),
+        message: tr(
+          lang,
+          `サーバー「${srv.name}」のプロセスを即座に強制終了します。未保存のワールドデータが破損・消失する恐れがあります。`,
+          `Immediately terminate "${srv.name}" (SIGKILL)? Unsaved world data may be lost or corrupted.`
+        ),
+        confirmLabel: tr(lang, '強制終了する', 'Force Kill'),
+        color: 'red',
+        onConfirm: () => execPower('kill'),
+      });
+      return;
+    }
+    if (action === 'stop' && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, 'サーバーを停止しますか？', 'Stop Server?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」を安全に停止します。参加中のプレイヤーは切断されます。`,
+          `Gracefully stop running server "${srv.name}"? Connected players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '停止する', 'Stop Server'),
+        color: 'yellow',
+        onConfirm: () => execPower('stop'),
+      });
+      return;
+    }
+    if (action === 'restart' && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, 'サーバーを再起動しますか？', 'Restart Server?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」を再起動します。参加中のプレイヤーは一時切断されます。`,
+          `Restart running server "${srv.name}"? Connected players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '再起動する', 'Restart'),
+        color: 'yellow',
+        onConfirm: () => execPower('restart'),
+      });
+      return;
+    }
+    execPower(action);
   };
 
   const handleSendCmd = async (e: React.FormEvent) => {
@@ -248,7 +298,7 @@ export function ServerDetailView({
     }
   };
 
-  const updatePortTunnel = async (
+  const execUpdatePortTunnel = async (
     portId: string,
     enabled: boolean,
     mode: 'dynamic' | 'reserved',
@@ -271,6 +321,31 @@ export function ServerDetailView({
     } catch (ex: any) {
       notify(ex.message, true);
     }
+  };
+
+  const updatePortTunnel = (
+    portId: string,
+    enabled: boolean,
+    mode: 'dynamic' | 'reserved',
+    resId?: string,
+    expiresIn?: string
+  ) => {
+    const prevPort = srv.ports.find((p) => p.id === portId);
+    if (prevPort?.tunnel_enabled && !enabled && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」の外部公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
+          `Disable public tunnel for running server "${srv.name}"? External players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
+        color: 'yellow',
+        onConfirm: () => execUpdatePortTunnel(portId, false, mode, resId, expiresIn),
+      });
+      return;
+    }
+    execUpdatePortTunnel(portId, enabled, mode, resId, expiresIn);
   };
 
   const openEditor = async (entry: FileEntry) => {
@@ -641,13 +716,8 @@ export function ServerDetailView({
                   variant="default"
                   leftSection={<FilePlus size={13} />}
                   onClick={() => {
-                    const fname = window.prompt(
-                      tr(lang, '新規ファイル名 (例: ops.json)', 'New file name (e.g. ops.json)')
-                    );
-                    if (!fname) return;
-                    const p = curDir === '/' ? `/${fname}` : `${curDir}/${fname}`;
-                    setEditingPath(p);
-                    setEditingContent('');
+                    setCreateItemKind('file');
+                    setCreateItemName('');
                   }}
                 >
                   {tr(lang, '新規ファイル', 'New File')}
@@ -655,17 +725,9 @@ export function ServerDetailView({
                 <Button
                   variant="default"
                   leftSection={<FolderPlus size={13} />}
-                  onClick={async () => {
-                    const dname = window.prompt(
-                      tr(lang, '新規ディレクトリ名', 'New directory name')
-                    );
-                    if (!dname) return;
-                    const p = curDir === '/' ? `/${dname}` : `${curDir}/${dname}`;
-                    await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
-                      method: 'POST',
-                      body: JSON.stringify({ op: 'mkdir', path: p }),
-                    });
-                    loadFiles(curDir);
+                  onClick={() => {
+                    setCreateItemKind('dir');
+                    setCreateItemName('');
                   }}
                 >
                   {tr(lang, '新規フォルダ', 'New Folder')}
@@ -787,23 +849,29 @@ export function ServerDetailView({
                           size="sm"
                           color="red"
                           variant="subtle"
-                          onClick={async () => {
-                            if (
-                              !window.confirm(
-                                tr(
-                                  lang,
-                                  `${ent.name} を削除しますか？`,
-                                  `Delete ${ent.name}?`
-                                )
-                              )
-                            )
-                              return;
-                            await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
-                              method: 'POST',
-                              body: JSON.stringify({ op: 'delete', path: ent.path }),
-                            });
-                            loadFiles(curDir);
-                          }}
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(
+                                lang,
+                                ent.is_dir ? 'フォルダを削除しますか？' : 'ファイルを削除しますか？',
+                                ent.is_dir ? 'Delete Folder?' : 'Delete File?'
+                              ),
+                              message: tr(
+                                lang,
+                                `「${ent.name}」を削除します。この操作は元に戻せません。`,
+                                `Permanently delete "${ent.name}"? This cannot be undone.`
+                              ),
+                              confirmLabel: tr(lang, '削除する', 'Delete'),
+                              color: 'red',
+                              onConfirm: async () => {
+                                await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ op: 'delete', path: ent.path }),
+                                });
+                                loadFiles(curDir);
+                              },
+                            })
+                          }
                         >
                           <Trash2 size={13} />
                         </ActionIcon>
@@ -814,6 +882,66 @@ export function ServerDetailView({
               </Table.Tbody>
             </Table>
           </Paper>
+
+          <Modal
+            opened={Boolean(createItemKind)}
+            onClose={() => setCreateItemKind(null)}
+            centered
+            size="xs"
+            title={
+              createItemKind === 'dir'
+                ? tr(lang, '新規フォルダ作成', 'Create New Folder')
+                : tr(lang, '新規ファイル作成', 'Create New File')
+            }
+          >
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = createItemName.trim();
+                if (!trimmed) return;
+                const p = curDir === '/' ? `/${trimmed}` : `${curDir}/${trimmed}`;
+                if (createItemKind === 'dir') {
+                  try {
+                    await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
+                      method: 'POST',
+                      body: JSON.stringify({ op: 'mkdir', path: p }),
+                    });
+                    setCreateItemKind(null);
+                    loadFiles(curDir);
+                  } catch (ex: any) {
+                    notify(ex.message, true);
+                  }
+                } else {
+                  setCreateItemKind(null);
+                  setEditingPath(p);
+                  setEditingContent('');
+                }
+              }}
+            >
+              <Stack gap="sm">
+                <TextInput
+                  autoFocus
+                  required
+                  placeholder={
+                    createItemKind === 'dir'
+                      ? tr(lang, 'フォルダ名 (例: plugins)', 'Folder name')
+                      : tr(lang, 'ファイル名 (例: ops.json)', 'File name (e.g. ops.json)')
+                  }
+                  value={createItemName}
+                  onChange={(e) => setCreateItemName(e.currentTarget.value)}
+                  styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                />
+                <Group justify="flex-end" gap="xs">
+                  <Button size="xs" variant="default" onClick={() => setCreateItemKind(null)}>
+                    {tr(lang, 'キャンセル', 'Cancel')}
+                  </Button>
+                  <Button size="xs" type="submit">
+                    {tr(lang, '作成', 'Create')}
+                  </Button>
+                </Group>
+              </Stack>
+            </form>
+          </Modal>
 
           <Modal
             opened={Boolean(editingPath)}
@@ -947,27 +1075,33 @@ export function ServerDetailView({
                             size="compact-xs"
                             color="yellow"
                             variant="light"
-                            onClick={async () => {
-                              if (
-                                !window.confirm(
-                                  tr(
-                                    lang,
-                                    'このバックアップで復元しますか？',
-                                    'Restore server files from this backup?'
-                                  )
-                                )
-                              )
-                                return;
-                              try {
-                                await apiFetch(
-                                  `/api/v1/servers/${srv.id}/backups/${bk.id}/restore`,
-                                  { method: 'POST' }
-                                );
-                                notify(tr(lang, '復元しました', 'Backup restored'));
-                              } catch (ex: any) {
-                                notify(ex.message, true);
-                              }
-                            }}
+                            onClick={() =>
+                              askConfirm({
+                                title: tr(
+                                  lang,
+                                  'バックアップから復元しますか？',
+                                  'Restore from Backup?'
+                                ),
+                                message: tr(
+                                  lang,
+                                  `バックアップ「${bk.name}」の時点へサーバーデータを復元します。現在のファイルは上書きされます。`,
+                                  `Restore server files from backup "${bk.name}"? Current files will be overwritten.`
+                                ),
+                                confirmLabel: tr(lang, '復元する', 'Restore'),
+                                color: 'yellow',
+                                onConfirm: async () => {
+                                  try {
+                                    await apiFetch(
+                                      `/api/v1/servers/${srv.id}/backups/${bk.id}/restore`,
+                                      { method: 'POST' }
+                                    );
+                                    notify(tr(lang, '復元しました', 'Backup restored'));
+                                  } catch (ex: any) {
+                                    notify(ex.message, true);
+                                  }
+                                },
+                              })
+                            }
                           >
                             {tr(lang, '復元', 'Restore')}
                           </Button>
@@ -975,16 +1109,32 @@ export function ServerDetailView({
                             size="sm"
                             color="red"
                             variant="subtle"
-                            onClick={async () => {
-                              try {
-                                await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
-                                  method: 'DELETE',
-                                });
-                                loadBackups();
-                              } catch (ex: any) {
-                                notify(ex.message, true);
-                              }
-                            }}
+                            onClick={() =>
+                              askConfirm({
+                                title: tr(
+                                  lang,
+                                  'バックアップを削除しますか？',
+                                  'Delete Backup?'
+                                ),
+                                message: tr(
+                                  lang,
+                                  `バックアップ「${bk.name}」を削除します。この操作は元に戻せません。`,
+                                  `Delete backup "${bk.name}"? This cannot be undone.`
+                                ),
+                                confirmLabel: tr(lang, '削除する', 'Delete'),
+                                color: 'red',
+                                onConfirm: async () => {
+                                  try {
+                                    await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
+                                      method: 'DELETE',
+                                    });
+                                    loadBackups();
+                                  } catch (ex: any) {
+                                    notify(ex.message, true);
+                                  }
+                                },
+                              })
+                            }
                           >
                             <Trash2 size={13} />
                           </ActionIcon>
@@ -1098,12 +1248,24 @@ export function ServerDetailView({
                           size="sm"
                           color="red"
                           variant="subtle"
-                          onClick={async () => {
-                            await apiFetch(`/api/v1/servers/${srv.id}/members/${m.user_id}`, {
-                              method: 'DELETE',
-                            });
-                            loadMembers();
-                          }}
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(lang, 'サブユーザーを解除しますか？', 'Remove Sub-user?'),
+                              message: tr(
+                                lang,
+                                `ユーザー @${m.username} のこのサーバーへのアクセス権限を解除します。`,
+                                `Remove @${m.username}'s access to this server?`
+                              ),
+                              confirmLabel: tr(lang, '解除する', 'Remove'),
+                              color: 'red',
+                              onConfirm: async () => {
+                                await apiFetch(`/api/v1/servers/${srv.id}/members/${m.user_id}`, {
+                                  method: 'DELETE',
+                                });
+                                loadMembers();
+                              },
+                            })
+                          }
                         >
                           <Trash2 size={13} />
                         </ActionIcon>
@@ -1344,22 +1506,43 @@ export function ServerDetailView({
                                 size="compact-xs"
                                 variant="default"
                                 leftSection={<Play size={11} />}
-                                onClick={async () => {
-                                  try {
-                                    await apiFetch(
-                                      `/api/v1/servers/${srv.id}/schedules/${sc.id}/run`,
-                                      { method: 'POST' }
-                                    );
-                                    loadSchedules();
-                                    notify(
-                                      tr(
+                                onClick={() => {
+                                  const runNow = async () => {
+                                    try {
+                                      await apiFetch(
+                                        `/api/v1/servers/${srv.id}/schedules/${sc.id}/run`,
+                                        { method: 'POST' }
+                                      );
+                                      loadSchedules();
+                                      notify(
+                                        tr(
+                                          lang,
+                                          'スケジュールを即時実行しました',
+                                          'Schedule triggered immediately'
+                                        )
+                                      );
+                                    } catch (ex: any) {
+                                      notify(ex.message, true);
+                                    }
+                                  };
+                                  if (firstTask?.action_type === 'power') {
+                                    askConfirm({
+                                      title: tr(
                                         lang,
-                                        'スケジュールを即時実行しました',
-                                        'Schedule triggered immediately'
-                                      )
-                                    );
-                                  } catch (ex: any) {
-                                    notify(ex.message, true);
+                                        '電源操作スケジュールを実行しますか？',
+                                        'Run Power Schedule Now?'
+                                      ),
+                                      message: tr(
+                                        lang,
+                                        `スケジュール「${sc.name}」を今すぐ実行します。`,
+                                        `Trigger schedule "${sc.name}" immediately?`
+                                      ),
+                                      confirmLabel: tr(lang, '今すぐ実行', 'Run Now'),
+                                      color: 'yellow',
+                                      onConfirm: runNow,
+                                    });
+                                  } else {
+                                    runNow();
                                   }
                                 }}
                               >
@@ -1369,12 +1552,29 @@ export function ServerDetailView({
                                 size="sm"
                                 color="red"
                                 variant="subtle"
-                                onClick={async () => {
-                                  await apiFetch(`/api/v1/servers/${srv.id}/schedules/${sc.id}`, {
-                                    method: 'DELETE',
-                                  });
-                                  loadSchedules();
-                                }}
+                                onClick={() =>
+                                  askConfirm({
+                                    title: tr(
+                                      lang,
+                                      'スケジュールを削除しますか？',
+                                      'Delete Schedule?'
+                                    ),
+                                    message: tr(
+                                      lang,
+                                      `定期スケジュール「${sc.name}」を削除します。`,
+                                      `Delete schedule "${sc.name}"?`
+                                    ),
+                                    confirmLabel: tr(lang, '削除する', 'Delete'),
+                                    color: 'red',
+                                    onConfirm: async () => {
+                                      await apiFetch(
+                                        `/api/v1/servers/${srv.id}/schedules/${sc.id}`,
+                                        { method: 'DELETE' }
+                                      );
+                                      loadSchedules();
+                                    },
+                                  })
+                                }
                               >
                                 <Trash2 size={13} />
                               </ActionIcon>
@@ -1641,18 +1841,34 @@ export function ServerDetailView({
                       <Button
                         color="yellow"
                         variant="outline"
-                        onClick={async () => {
-                          const updated = await apiFetch<Server>(
-                            `/api/v1/servers/${srv.id}/suspend`,
-                            {
-                              method: 'POST',
-                              body: JSON.stringify({ reason: 'manual_admin_suspend' }),
-                            }
-                          );
-                          setSrv(updated);
-                          onGlobalRefresh();
-                          notify(tr(lang, '一時停止しました', 'Server suspended'));
-                        }}
+                        onClick={() =>
+                          askConfirm({
+                            title: tr(
+                              lang,
+                              'サーバーを一時停止 (Suspend) しますか？',
+                              'Suspend Server?'
+                            ),
+                            message: tr(
+                              lang,
+                              `サーバー「${srv.name}」と公開トンネルを即時停止し、Proxlane の枠を解放します。`,
+                              `Immediately stop "${srv.name}" and release its Proxlane tunnel slot?`
+                            ),
+                            confirmLabel: tr(lang, '一時停止する', 'Suspend'),
+                            color: 'yellow',
+                            onConfirm: async () => {
+                              const updated = await apiFetch<Server>(
+                                `/api/v1/servers/${srv.id}/suspend`,
+                                {
+                                  method: 'POST',
+                                  body: JSON.stringify({ reason: 'manual_admin_suspend' }),
+                                }
+                              );
+                              setSrv(updated);
+                              onGlobalRefresh();
+                              notify(tr(lang, '一時停止しました', 'Server suspended'));
+                            },
+                          })
+                        }
                       >
                         {tr(lang, '一時停止 (Suspend)', 'Suspend')}
                       </Button>
@@ -1661,37 +1877,51 @@ export function ServerDetailView({
                     <Button
                       variant="default"
                       leftSection={<RefreshCw size={13} />}
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            tr(lang, 'インストーラーを再実行しますか？', 'Re-run server installer?')
-                          )
-                        )
-                          return;
-                        await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, { method: 'POST' });
-                        loadServer();
-                        notify(tr(lang, '再インストールを開始しました', 'Reinstall started'));
-                      }}
+                      onClick={() =>
+                        askConfirm({
+                          title: tr(
+                            lang,
+                            'インストーラーを再実行しますか？',
+                            'Reinstall Server?'
+                          ),
+                          message: tr(
+                            lang,
+                            `サーバー「${srv.name}」の本体インストーラーを再実行します。一部のファイルが上書きされる場合があります。`,
+                            `Re-run the installer for "${srv.name}"? Server binaries may be overwritten.`
+                          ),
+                          confirmLabel: tr(lang, '再インストールする', 'Reinstall'),
+                          color: 'yellow',
+                          onConfirm: async () => {
+                            await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, {
+                              method: 'POST',
+                            });
+                            loadServer();
+                            notify(tr(lang, '再インストールを開始しました', 'Reinstall started'));
+                          },
+                        })
+                      }
                     >
                       {tr(lang, '再インストール', 'Reinstall')}
                     </Button>
 
                     <Button
                       color="red"
-                      onClick={async () => {
-                        if (
-                          !window.confirm(
-                            tr(
-                              lang,
-                              `サーバー「${srv.name}」と全データを完全に削除しますか？`,
-                              `Permanently delete server "${srv.name}" and all of its files?`
-                            )
-                          )
-                        )
-                          return;
-                        await apiFetch(`/api/v1/servers/${srv.id}`, { method: 'DELETE' });
-                        onServerDeleted();
-                      }}
+                      onClick={() =>
+                        askConfirm({
+                          title: tr(lang, 'サーバーを完全に削除しますか？', 'Delete Server?'),
+                          message: tr(
+                            lang,
+                            `サーバー「${srv.name}」とワールド・バックアップ等の全データを完全に消去します。この操作は元に戻せません。`,
+                            `Permanently delete server "${srv.name}" and all of its world and backup files? This cannot be undone.`
+                          ),
+                          confirmLabel: tr(lang, '完全に削除する', 'Delete Permanently'),
+                          color: 'red',
+                          onConfirm: async () => {
+                            await apiFetch(`/api/v1/servers/${srv.id}`, { method: 'DELETE' });
+                            onServerDeleted();
+                          },
+                        })
+                      }
                     >
                       {tr(lang, 'サーバー削除', 'Delete Server')}
                     </Button>
@@ -1702,6 +1932,7 @@ export function ServerDetailView({
           </Stack>
         </Tabs.Panel>
       </Tabs>
+      {confirmModal}
     </Stack>
   );
 }

@@ -48,6 +48,7 @@ import {
   User,
 } from '../types';
 import { dict, formatBytes, Lang, tr } from '../i18n';
+import { useConfirmDialog } from './ConfirmModal';
 
 export function StatusIndicator({
   status,
@@ -122,9 +123,9 @@ export function DashboardView({
   const t = dict[lang];
   const isAdmin = user.global_role === 'admin';
   const [syncing, setSyncing] = useState(false);
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
-  const quickPower = async (e: React.MouseEvent, srvId: string, action: string) => {
-    e.stopPropagation();
+  const execPower = async (srvId: string, action: string) => {
     try {
       await apiFetch(`/api/v1/servers/${srvId}/power`, {
         method: 'POST',
@@ -136,7 +137,40 @@ export function DashboardView({
     }
   };
 
-  const togglePrimaryTunnel = async (srv: Server, checked: boolean) => {
+  const quickPower = (e: React.MouseEvent, srv: Server, action: string) => {
+    e.stopPropagation();
+    if (action === 'stop' && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, 'サーバーを停止しますか？', 'Stop Server?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」を停止します。現在参加中のプレイヤーは切断されます。`,
+          `Stop running server "${srv.name}"? Connected players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '停止する', 'Stop Server'),
+        color: 'yellow',
+        onConfirm: () => execPower(srv.id, 'stop'),
+      });
+      return;
+    }
+    if (action === 'restart' && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, 'サーバーを再起動しますか？', 'Restart Server?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」を再起動します。現在参加中のプレイヤーは一時切断されます。`,
+          `Restart running server "${srv.name}"? Connected players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '再起動する', 'Restart'),
+        color: 'yellow',
+        onConfirm: () => execPower(srv.id, 'restart'),
+      });
+      return;
+    }
+    execPower(srv.id, action);
+  };
+
+  const execTogglePrimaryTunnel = async (srv: Server, checked: boolean) => {
     const p = srv.ports.find((x) => x.is_primary) || srv.ports[0];
     if (!p) return;
     try {
@@ -152,6 +186,24 @@ export function DashboardView({
     } catch (ex: any) {
       notify(ex.message, true);
     }
+  };
+
+  const togglePrimaryTunnel = (srv: Server, checked: boolean) => {
+    if (!checked && srv.status === 'running') {
+      askConfirm({
+        title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
+        message: tr(
+          lang,
+          `稼働中のサーバー「${srv.name}」の Proxlane 公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
+          `Disable Proxlane public tunnel for running server "${srv.name}"? External players will be disconnected.`
+        ),
+        confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
+        color: 'yellow',
+        onConfirm: () => execTogglePrimaryTunnel(srv, false),
+      });
+      return;
+    }
+    execTogglePrimaryTunnel(srv, checked);
   };
 
   const syncProxlane = async () => {
@@ -567,7 +619,7 @@ export function DashboardView({
                                 srv.status === 'running' ||
                                 srv.status === 'starting'
                               }
-                              onClick={(e) => quickPower(e, srv.id, 'start')}
+                              onClick={(e) => quickPower(e, srv, 'start')}
                             >
                               <Play size={13} />
                             </ActionIcon>
@@ -577,7 +629,7 @@ export function DashboardView({
                               size="sm"
                               variant="default"
                               disabled={srv.is_suspended || srv.status === 'stopped'}
-                              onClick={(e) => quickPower(e, srv.id, 'restart')}
+                              onClick={(e) => quickPower(e, srv, 'restart')}
                             >
                               <RotateCw size={13} />
                             </ActionIcon>
@@ -588,7 +640,7 @@ export function DashboardView({
                               color="red"
                               variant="light"
                               disabled={srv.status === 'stopped'}
-                              onClick={(e) => quickPower(e, srv.id, 'stop')}
+                              onClick={(e) => quickPower(e, srv, 'stop')}
                             >
                               <Square size={13} />
                             </ActionIcon>
@@ -603,7 +655,7 @@ export function DashboardView({
           </Table.ScrollContainer>
         </Paper>
       )}
-
+      {confirmModal}
     </Stack>
   );
 }
@@ -629,6 +681,7 @@ export function ProxlaneSettingsModal({
   const [saving, setSaving] = useState(false);
   const [doctor, setDoctor] = useState<ProxlaneDoctorReport | null>(null);
   const [runningDoctor, setRunningDoctor] = useState(false);
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   const extTunnel = proxlane?.external_api_tunnel;
   const activeMode: 'off' | 'external_api' | 'full_panel' = !extTunnel?.enabled
@@ -759,17 +812,23 @@ export function ProxlaneSettingsModal({
                   size="compact-xs"
                   color="red"
                   variant="outline"
-                  onClick={async () => {
-                    if (
-                      !window.confirm(
-                        tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane account?')
-                      )
-                    )
-                      return;
-                    await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
-                    onRefresh();
-                    notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
-                  }}
+                  onClick={() =>
+                    askConfirm({
+                      title: tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane Account?'),
+                      message: tr(
+                        lang,
+                        '登録済みの Automation Token を削除し、稼働中の Proxlane トンネルを停止します。',
+                        'Remove the registered Automation Token and stop active Proxlane tunnels?'
+                      ),
+                      confirmLabel: tr(lang, '連携を解除する', 'Unlink Token'),
+                      color: 'red',
+                      onConfirm: async () => {
+                        await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
+                        onRefresh();
+                        notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
+                      },
+                    })
+                  }
                 >
                   {tr(lang, '連携解除', 'Unlink')}
                 </Button>
@@ -905,14 +964,40 @@ export function ProxlaneSettingsModal({
               fullWidth
               size="xs"
               value={activeMode}
-              onChange={(val) =>
+              onChange={(val) => {
+                const next = val as 'off' | 'external_api' | 'full_panel';
+                if (next === activeMode) return;
+                if (next === 'full_panel') {
+                  askConfirm({
+                    title: tr(
+                      lang,
+                      'Webパネル全体をインターネット公開しますか？',
+                      'Publish Full Web Panel Externally?'
+                    ),
+                    message: tr(
+                      lang,
+                      '管理画面（ログイン画面・Web UI）が Proxlane HTTPS URL 経由で外部からアクセス可能になります。強いパスワードと二要素認証 (2FA) の設定を推奨します。',
+                      'The management Web UI and login screen will become accessible via Proxlane HTTPS. Strong passwords and 2FA are strongly recommended.'
+                    ),
+                    confirmLabel: tr(lang, 'パネルを公開する', 'Publish Web Panel'),
+                    color: 'yellow',
+                    onConfirm: () =>
+                      updateControlPlaneTunnel(
+                        'full_panel',
+                        extTunnel?.assignment_mode || 'dynamic',
+                        extTunnel?.reserved_endpoint_id,
+                        extTunnel?.expires_in
+                      ),
+                  });
+                  return;
+                }
                 updateControlPlaneTunnel(
-                  val as 'off' | 'external_api' | 'full_panel',
+                  next,
                   extTunnel?.assignment_mode || 'dynamic',
                   extTunnel?.reserved_endpoint_id,
                   extTunnel?.expires_in
-                )
-              }
+                );
+              }}
               data={[
                 {
                   value: 'off',
@@ -1225,12 +1310,28 @@ export function ProxlaneSettingsModal({
                               size="sm"
                               color="red"
                               variant="subtle"
-                              onClick={async () => {
-                                await apiFetch(`/api/v1/admin/proxlane/endpoints/${ep.id}`, {
-                                  method: 'DELETE',
-                                });
-                                onRefresh();
-                              }}
+                              onClick={() =>
+                                askConfirm({
+                                  title: tr(
+                                    lang,
+                                    '固定エンドポイントを解放しますか？',
+                                    'Release Reserved Endpoint?'
+                                  ),
+                                  message: tr(
+                                    lang,
+                                    `エンドポイント「${ep.public_host}」の予約を解放しますか？`,
+                                    `Release reserved endpoint "${ep.public_host}"?`
+                                  ),
+                                  confirmLabel: tr(lang, '解放する', 'Release'),
+                                  color: 'red',
+                                  onConfirm: async () => {
+                                    await apiFetch(`/api/v1/admin/proxlane/endpoints/${ep.id}`, {
+                                      method: 'DELETE',
+                                    });
+                                    onRefresh();
+                                  },
+                                })
+                              }
                             >
                               <Trash2 size={13} />
                             </ActionIcon>
@@ -1252,6 +1353,7 @@ export function ProxlaneSettingsModal({
           </Button>
         </Group>
       </Stack>
+      {confirmModal}
     </Modal>
   );
 }

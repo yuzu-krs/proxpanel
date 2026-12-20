@@ -50,6 +50,7 @@ import {
   TemplatesAdminView,
   UsersAdminView,
 } from './components/AdminViews';
+import { useConfirmDialog } from './components/ConfirmModal';
 
 type NavPage =
   | 'dashboard'
@@ -71,6 +72,7 @@ export function App() {
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.getItem('proxpanel_lang') === 'en' ? 'en' : 'ja'
   );
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   const toggleLang = () => {
     const next: Lang = lang === 'ja' ? 'en' : 'ja';
@@ -290,10 +292,22 @@ export function App() {
               variant="subtle"
               color="red"
               leftSection={<LogOut size={13} />}
-              onClick={async () => {
-                await apiFetch('/api/v1/auth/logout', { method: 'POST' });
-                setUser(null);
-              }}
+              onClick={() =>
+                askConfirm({
+                  title: tr(lang, 'ログアウトしますか？', 'Sign Out?'),
+                  message: tr(
+                    lang,
+                    '現在の管理セッションを終了してログイン画面へ戻ります（稼働中のゲームサーバーはそのまま維持されます）。',
+                    'End your current session and return to the sign-in screen? (Running game servers will keep running.)'
+                  ),
+                  confirmLabel: t.logout,
+                  color: 'red',
+                  onConfirm: async () => {
+                    await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+                    setUser(null);
+                  },
+                })
+              }
             >
               {t.logout}
             </Button>
@@ -376,18 +390,31 @@ export function App() {
                     onChange={(e) => setNewPassword(e.currentTarget.value)}
                   />
                   <Button
-                    onClick={async () => {
-                      try {
-                        await apiFetch('/api/v1/auth/password', {
-                          method: 'POST',
-                          body: JSON.stringify({ new_password: newPassword }),
-                        });
-                        setNewPassword('');
-                        notify(tr(lang, 'パスワードを更新しました', 'Password updated'));
-                      } catch (ex: any) {
-                        notify(ex.message, true);
-                      }
-                    }}
+                    disabled={newPassword.length < 8}
+                    onClick={() =>
+                      askConfirm({
+                        title: tr(lang, 'パスワードを変更しますか？', 'Change Password?'),
+                        message: tr(
+                          lang,
+                          'アカウントのログインパスワードを新しい値へ更新します。',
+                          'Update your account sign-in password to the new password?'
+                        ),
+                        confirmLabel: tr(lang, '変更する', 'Update Password'),
+                        color: 'yellow',
+                        onConfirm: async () => {
+                          try {
+                            await apiFetch('/api/v1/auth/password', {
+                              method: 'POST',
+                              body: JSON.stringify({ new_password: newPassword }),
+                            });
+                            setNewPassword('');
+                            notify(tr(lang, 'パスワードを更新しました', 'Password updated'));
+                          } catch (ex: any) {
+                            notify(ex.message, true);
+                          }
+                        },
+                      })
+                    }
                   >
                     {tr(lang, '更新', 'Update')}
                   </Button>
@@ -428,25 +455,45 @@ export function App() {
                       <Button
                         color="red"
                         variant="outline"
-                        onClick={async () => {
-                          try {
-                            const res = await apiFetch<{ user: User }>('/api/v1/auth/totp/disable', {
-                              method: 'POST',
-                              body: JSON.stringify({ password: totpDisablePw }),
-                            });
-                            setUser(res.user);
-                            setTotpDisablePw('');
-                            notify(
-                              tr(
-                                lang,
-                                '二要素認証を無効化しました',
-                                'Two-factor authentication disabled'
-                              )
-                            );
-                          } catch (ex: any) {
-                            notify(ex.message, true);
-                          }
-                        }}
+                        disabled={!totpDisablePw}
+                        onClick={() =>
+                          askConfirm({
+                            title: tr(
+                              lang,
+                              '二要素認証を無効化しますか？',
+                              'Disable Two-Factor Authentication?'
+                            ),
+                            message: tr(
+                              lang,
+                              'TOTP ワンタイムコード保護を解除すると、パスワードのみでログイン可能になりセキュリティ強度が低下します。',
+                              'Disabling TOTP 2FA allows sign-in with only your password and lowers account security.'
+                            ),
+                            confirmLabel: tr(lang, '無効化する', 'Disable 2FA'),
+                            color: 'red',
+                            onConfirm: async () => {
+                              try {
+                                const res = await apiFetch<{ user: User }>(
+                                  '/api/v1/auth/totp/disable',
+                                  {
+                                    method: 'POST',
+                                    body: JSON.stringify({ password: totpDisablePw }),
+                                  }
+                                );
+                                setUser(res.user);
+                                setTotpDisablePw('');
+                                notify(
+                                  tr(
+                                    lang,
+                                    '二要素認証を無効化しました',
+                                    'Two-factor authentication disabled'
+                                  )
+                                );
+                              } catch (ex: any) {
+                                notify(ex.message, true);
+                              }
+                            },
+                          })
+                        }
                       >
                         {tr(lang, '無効化', 'Disable')}
                       </Button>
@@ -581,6 +628,8 @@ export function App() {
           notify={notify}
         />
       )}
+
+      {confirmModal}
     </AppShell>
   );
 }

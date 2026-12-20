@@ -23,7 +23,18 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Activity, Bell, Check, Copy, FileCode, Globe, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  Bell,
+  Check,
+  Copy,
+  FileCode,
+  Globe,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+} from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
@@ -37,16 +48,18 @@ import {
   WebhookDelivery,
   WebhookEndpoint,
 } from '../types';
-import { formatBytes, formatDateTime } from '../i18n';
+import { formatBytes, formatDateTime, Lang, tr } from '../i18n';
 import { TunnelStatusTag } from './DashboardAndWizard';
 
 // --- 1. Proxlane Admin Console ---
 
 export function ProxlaneAdminView({
+  lang = 'ja',
   proxlane,
   onRefresh,
   notify,
 }: {
+  lang?: Lang;
   proxlane: ProxlaneOverview | null;
   onRefresh: () => void;
   notify: (msg: string, isErr?: boolean) => void;
@@ -69,7 +82,7 @@ export function ProxlaneAdminView({
       });
       setTokenInput('');
       onRefresh();
-      notify('Proxlane Automation Token を更新しました');
+      notify(tr(lang, 'Proxlane Automation Token を更新しました', 'Updated Proxlane Automation Token'));
     } catch (ex: any) {
       notify(ex.message, true);
     } finally {
@@ -87,10 +100,14 @@ export function ProxlaneAdminView({
       <Group justify="space-between">
         <Box>
           <Text fw={700} size="md">
-            Proxlane 連携・トンネル統合コンソール
+            {tr(lang, 'Proxlane 連携・トンネル統合コンソール', 'Proxlane Tunnel Control Plane')}
           </Text>
           <Text size="xs" c="dimmed">
-            運営者の Automation Token、稼働中トンネルトポロジー（ゲーム鯖 & 外部API）、固定枠予約、接続診断を一元管理します。
+            {tr(
+              lang,
+              '運営者の Automation Token、稼働中トンネル一覧（ゲーム鯖 & 外部API）、固定枠予約、接続診断を一元管理します。',
+              'Manage your operator Automation Token, active tunnel topology, reserved endpoints, and diagnostics.'
+            )}
           </Text>
         </Box>
         <Button
@@ -111,7 +128,7 @@ export function ProxlaneAdminView({
             }
           }}
         >
-          Proxlane Doctor 診断実行
+          {tr(lang, 'Proxlane Doctor 診断実行', 'Run Proxlane Doctor')}
         </Button>
       </Group>
 
@@ -120,7 +137,7 @@ export function ProxlaneAdminView({
           <Group justify="space-between" mb="xs">
             <Group gap="xs">
               <Text size="xs" fw={700} tt="uppercase">
-                PROXLANE DOCTOR DIAGNOSTICS
+                {tr(lang, 'Proxlane 接続診断結果', 'PROXLANE DOCTOR DIAGNOSTICS')}
               </Text>
               <Badge
                 color={
@@ -136,7 +153,7 @@ export function ProxlaneAdminView({
               </Badge>
             </Group>
             <Button size="compact-xs" variant="subtle" onClick={() => setDoctor(null)}>
-              閉じる
+              {tr(lang, '閉じる', 'Close')}
             </Button>
           </Group>
           <Table>
@@ -175,15 +192,15 @@ export function ProxlaneAdminView({
         <Group justify="space-between" mb="sm">
           <Group gap="xs">
             <Text size="xs" fw={600} tt="uppercase">
-              AGENT TOKEN CREDENTIAL
+              {tr(lang, 'Automation Token 認証情報', 'AGENT TOKEN CREDENTIAL')}
             </Text>
             {proxlane?.configured ? (
               <Badge color="teal" variant="outline" className="mono-num">
-                LINKED ({proxlane.token_masked})
+                {tr(lang, '連携済み', 'LINKED')} ({proxlane.token_masked})
               </Badge>
             ) : (
               <Badge color="gray" variant="outline">
-                UNCONFIGURED
+                {tr(lang, '未設定', 'UNCONFIGURED')}
               </Badge>
             )}
           </Group>
@@ -196,22 +213,27 @@ export function ProxlaneAdminView({
                 onClick={async () => {
                   await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
                   onRefresh();
-                  notify('枠情報を同期しました');
+                  notify(tr(lang, '枠情報を同期しました', 'Synchronized quota & endpoints'));
                 }}
               >
-                同期
+                {tr(lang, '同期', 'Sync')}
               </Button>
               <Button
                 color="red"
                 variant="outline"
                 onClick={async () => {
-                  if (!window.confirm('Proxlane 連携を解除しますか？')) return;
+                  if (
+                    !window.confirm(
+                      tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane account?')
+                    )
+                  )
+                    return;
                   await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
                   onRefresh();
-                  notify('連携を解除しました');
+                  notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
                 }}
               >
-                解除
+                {tr(lang, '解除', 'Unlink')}
               </Button>
             </Group>
           )}
@@ -227,7 +249,7 @@ export function ProxlaneAdminView({
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
             <Button type="submit" loading={loading}>
-              トークン保存
+              {tr(lang, 'トークン保存', 'Save Token')}
             </Button>
           </Group>
         </form>
@@ -235,7 +257,7 @@ export function ProxlaneAdminView({
         {proxlane?.mock_mode && (
           <Group gap={6} mt="xs">
             <Text size="xs" c="dimmed">
-              Mock Presets:
+              {tr(lang, 'モックプリセット:', 'Mock Presets:')}
             </Text>
             {[
               { label: 'FREE (1 slot)', tok: 'pxl_free_demo_0001' },
@@ -258,11 +280,26 @@ export function ProxlaneAdminView({
       {proxlane?.configured && (
         <>
           {(proxlane.account_status === 'suspended' || proxlane.sync_status === 'auth_error') && (
-            <Alert color="red" title="Proxlane 認証・アカウント状態の確認が必要です">
+            <Alert
+              color="red"
+              title={tr(
+                lang,
+                'Proxlane 認証・アカウント状態の確認が必要です',
+                'Proxlane Authentication / Account Alert'
+              )}
+            >
               <Text size="xs">
                 {proxlane.account_status === 'suspended'
-                  ? 'Proxlane アカウントが停止中 (ACCOUNT_SUSPENDED) です。Proxlane ダッシュボードで契約状態を確認してください。'
-                  : 'Automation Token が無効または失効しています。Proxlane の認証情報画面で新しい Automation Token を発行し再登録してください。'}
+                  ? tr(
+                      lang,
+                      'Proxlane アカウントが停止中 (ACCOUNT_SUSPENDED) です。Proxlane ダッシュボードで契約状態を確認してください。',
+                      'Your Proxlane account is suspended (ACCOUNT_SUSPENDED). Check your subscription status on Proxlane.'
+                    )
+                  : tr(
+                      lang,
+                      'Automation Token が無効または失効しています。Proxlane の認証情報画面で新しい Automation Token を発行し再登録してください。',
+                      'Your Automation Token is invalid or revoked. Issue a new Automation Token on Proxlane and update it above.'
+                    )}
               </Text>
             </Alert>
           )}
@@ -270,34 +307,37 @@ export function ProxlaneAdminView({
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                SUBSCRIPTION PLAN
+                {tr(lang, '契約プラン', 'SUBSCRIPTION PLAN')}
               </Text>
               <Text className="mono-num" fw={700} size="lg" tt="uppercase" mt={4}>
                 {proxlane.plan_name}
               </Text>
               <Text size="xs" c="dimmed">
-                UDP: {proxlane.udp_allowed ? 'ENABLED' : 'DISABLED'}
+                UDP:{' '}
+                {proxlane.udp_allowed
+                  ? tr(lang, '利用可能', 'ENABLED')
+                  : tr(lang, '非対応', 'DISABLED')}
               </Text>
             </Paper>
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                CONCURRENT TUNNELS
+                {tr(lang, '同時接続トンネル枠', 'CONCURRENT TUNNELS')}
               </Text>
               <Text className="mono-num" fw={700} size="lg" mt={4}>
                 {proxlane.used_tunnels_total} / {proxlane.max_tunnels}
               </Text>
               <Text size="xs" c="teal" className="mono-num">
-                AVAIL: {proxlane.available_tunnels}
+                {tr(lang, '空き', 'AVAIL')}: {proxlane.available_tunnels}
                 {proxlane.external_active_tunnels > 0
-                  ? ` (EXT: ${proxlane.external_active_tunnels})`
+                  ? ` (${tr(lang, '外部端末', 'EXT')}: ${proxlane.external_active_tunnels})`
                   : ''}
               </Text>
             </Paper>
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                RESERVED ENDPOINTS
+                {tr(lang, '予約固定エンドポイント', 'RESERVED ENDPOINTS')}
               </Text>
               <Text className="mono-num" fw={700} size="sm" mt={6}>
                 HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
@@ -306,7 +346,7 @@ export function ProxlaneAdminView({
               </Text>
               {proxlane.protocol_limits && Object.keys(proxlane.protocol_limits).length > 0 && (
                 <Text size="xs" c="dimmed" className="mono-num" mt={4}>
-                  LIMIT: HTTP {proxlane.protocol_limits.http ?? 0} / TCP{' '}
+                  {tr(lang, '上限', 'LIMIT')}: HTTP {proxlane.protocol_limits.http ?? 0} / TCP{' '}
                   {proxlane.protocol_limits.tcp ?? 0} / UDP {proxlane.protocol_limits.udp ?? 0}
                 </Text>
               )}
@@ -314,7 +354,7 @@ export function ProxlaneAdminView({
 
             <Paper p="sm">
               <Text size="xs" c="dimmed" fw={600}>
-                MONTHLY BANDWIDTH
+                {tr(lang, '月間転送量', 'MONTHLY BANDWIDTH')}
               </Text>
               <Text className="mono-num" fw={700} size="sm" mt={4} mb={6}>
                 {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
@@ -323,7 +363,7 @@ export function ProxlaneAdminView({
               <Progress value={bwPct} size="xs" color={bwPct >= 80 ? 'yellow' : 'teal'} />
               {proxlane.period_resets_at && (
                 <Text size="xs" c="dimmed" className="mono-num" mt={4}>
-                  RESET: {formatDateTime(proxlane.period_resets_at)}
+                  {tr(lang, 'リセット', 'RESET')}: {formatDateTime(proxlane.period_resets_at, lang)}
                 </Text>
               )}
             </Paper>
@@ -333,21 +373,22 @@ export function ProxlaneAdminView({
           <Paper p="sm">
             <Group justify="space-between" mb="xs">
               <Text fw={600} size="sm">
-                構成済み・稼働中トンネル一覧 (Active Tunnel Topology)
+                {tr(lang, '構成済み・稼働中トンネル一覧', 'Active Tunnel Topology')}
               </Text>
               <Badge variant="outline" color="gray" className="mono-num">
-                {(proxlane.active_sessions || []).length} SESSIONS
+                {(proxlane.active_sessions || []).length}{' '}
+                {tr(lang, '件', 'SESSIONS')}
               </Badge>
             </Group>
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={110}>TYPE</Table.Th>
-                  <Table.Th>TARGET / PROFILE</Table.Th>
-                  <Table.Th w={140}>LOCAL</Table.Th>
-                  <Table.Th w={100}>MODE</Table.Th>
-                  <Table.Th>PUBLIC ENDPOINT</Table.Th>
-                  <Table.Th w={110}>STATE</Table.Th>
+                  <Table.Th w={110}>{tr(lang, 'プロトコル', 'TYPE')}</Table.Th>
+                  <Table.Th>{tr(lang, '対象 / プロファイル', 'TARGET / PROFILE')}</Table.Th>
+                  <Table.Th w={140}>{tr(lang, 'ローカル接続先', 'LOCAL')}</Table.Th>
+                  <Table.Th w={110}>{tr(lang, 'モード', 'MODE')}</Table.Th>
+                  <Table.Th>{tr(lang, '公開エンドポイント', 'PUBLIC ENDPOINT')}</Table.Th>
+                  <Table.Th w={110}>{tr(lang, '状態', 'STATE')}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -355,7 +396,11 @@ export function ProxlaneAdminView({
                   <Table.Tr>
                     <Table.Td colSpan={6} ta="center">
                       <Text size="xs" c="dimmed" py="xs">
-                        有効化されているトンネルはありません
+                        {tr(
+                          lang,
+                          '有効化されているトンネルはありません',
+                          'No active tunnels configured'
+                        )}
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -400,7 +445,9 @@ export function ProxlaneAdminView({
                       <Table.Td>
                         <Group gap={4}>
                           <Text size="xs" className="mono-num" tt="uppercase">
-                            {sess.mode}
+                            {sess.mode === 'reserved'
+                              ? tr(lang, '固定枠', 'RESERVED')
+                              : tr(lang, '動的', 'DYNAMIC')}
                           </Text>
                           {sess.expires_in && (
                             <Badge size="xs" color="yellow" variant="outline">
@@ -423,12 +470,13 @@ export function ProxlaneAdminView({
                           </Group>
                         ) : (
                           <Text size="xs" c="dimmed">
-                            {sess.error_message || 'standby (waiting for start)'}
+                            {sess.error_message ||
+                              tr(lang, '待機中 (起動待ち)', 'standby (waiting for start)')}
                           </Text>
                         )}
                       </Table.Td>
                       <Table.Td>
-                        <TunnelStatusTag status={sess.status} />
+                        <TunnelStatusTag status={sess.status} lang={lang} />
                       </Table.Td>
                     </Table.Tr>
                   ))
@@ -441,11 +489,19 @@ export function ProxlaneAdminView({
             <Group justify="space-between" mb="sm" wrap="wrap">
               <Box>
                 <Text fw={600} size="sm">
-                  予約固定エンドポイント一覧 (HTTP / TCP / UDP)
+                  {tr(
+                    lang,
+                    '予約固定エンドポイント一覧 (HTTP / TCP / UDP)',
+                    'Reserved Endpoints (HTTP / TCP / UDP)'
+                  )}
                 </Text>
                 {!proxlane.mock_mode && (
                   <Text size="xs" c="dimmed">
-                    固定ポート・予約ホスト名の作成や解除は Proxlane ダッシュボードで行い、「同期」でパネルへ反映します。
+                    {tr(
+                      lang,
+                      '固定ポート・予約ホスト名の作成や解除は Proxlane ダッシュボードで行い、「予約枠を同期」でパネルへ反映します。',
+                      'Manage reserved ports and subdomains on the Proxlane dashboard, then click Sync to update.'
+                    )}
                   </Text>
                 )}
               </Box>
@@ -460,7 +516,13 @@ export function ProxlaneAdminView({
                       });
                       setResSub('');
                       onRefresh();
-                      notify('固定エンドポイントを予約しました (Mock)');
+                      notify(
+                        tr(
+                          lang,
+                          '固定エンドポイントを予約しました (Mock)',
+                          'Reserved mock endpoint'
+                        )
+                      );
                     } catch (ex: any) {
                       notify(ex.message, true);
                     }
@@ -478,14 +540,18 @@ export function ProxlaneAdminView({
                       ]}
                     />
                     <TextInput
-                      placeholder="subdomain (例: mc-sub / ext-api)"
+                      placeholder={tr(
+                        lang,
+                        'サブドメイン (例: mc-sub / ext-api)',
+                        'subdomain (e.g. mc-sub / ext-api)'
+                      )}
                       disabled={resProto === 'udp'}
                       value={resProto === 'udp' ? '' : resSub}
                       onChange={(e) => setResSub(e.currentTarget.value)}
                       styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
                     />
                     <Button type="submit" leftSection={<Plus size={13} />}>
-                      Mock 予約確保
+                      {tr(lang, 'Mock 予約確保', 'Reserve Mock')}
                     </Button>
                   </Group>
                 </form>
@@ -499,7 +565,7 @@ export function ProxlaneAdminView({
                     variant="default"
                     leftSection={<Globe size={13} />}
                   >
-                    Proxlane エンドポイント管理を開く
+                    {tr(lang, 'Proxlane エンドポイント管理を開く', 'Open Proxlane Endpoints')}
                   </Button>
                   <Button
                     variant="default"
@@ -507,10 +573,16 @@ export function ProxlaneAdminView({
                     onClick={async () => {
                       await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
                       onRefresh();
-                      notify('Proxlane から予約エンドポイントを同期しました');
+                      notify(
+                        tr(
+                          lang,
+                          'Proxlane から予約エンドポイントを同期しました',
+                          'Synchronized reserved endpoints from Proxlane'
+                        )
+                      );
                     }}
                   >
-                    予約枠を同期
+                    {tr(lang, '予約枠を同期', 'Sync Endpoints')}
                   </Button>
                 </Group>
               )}
@@ -519,12 +591,12 @@ export function ProxlaneAdminView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={90}>PROTOCOL</Table.Th>
-                  <Table.Th>PUBLIC ENDPOINT</Table.Th>
-                  <Table.Th>ASSIGNED INSTANCE</Table.Th>
+                  <Table.Th w={100}>{tr(lang, 'プロトコル', 'PROTOCOL')}</Table.Th>
+                  <Table.Th>{tr(lang, '公開エンドポイント', 'PUBLIC ENDPOINT')}</Table.Th>
+                  <Table.Th>{tr(lang, '割当先サーバー', 'ASSIGNED INSTANCE')}</Table.Th>
                   {proxlane.mock_mode && (
                     <Table.Th ta="right" w={80}>
-                      RELEASE
+                      {tr(lang, '解放', 'RELEASE')}
                     </Table.Th>
                   )}
                 </Table.Tr>
@@ -534,7 +606,11 @@ export function ProxlaneAdminView({
                   <Table.Tr>
                     <Table.Td colSpan={proxlane.mock_mode ? 4 : 3} ta="center">
                       <Text size="xs" c="dimmed" py="xs">
-                        予約済み固定エンドポイントはありません
+                        {tr(
+                          lang,
+                          '予約済み固定エンドポイントはありません',
+                          'No reserved endpoints found'
+                        )}
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -564,14 +640,14 @@ export function ProxlaneAdminView({
                           )}
                           {!ep.verified && (
                             <Badge size="xs" color="yellow" variant="outline">
-                              UNVERIFIED
+                              {tr(lang, '未検証', 'UNVERIFIED')}
                             </Badge>
                           )}
                         </Group>
                       </Table.Td>
                       <Table.Td>
                         <Text size="xs" c={ep.assigned_server_name ? undefined : 'dimmed'}>
-                          {ep.assigned_server_name || 'UNASSIGNED'}
+                          {ep.assigned_server_name || tr(lang, '未割当', 'UNASSIGNED')}
                         </Text>
                       </Table.Td>
                       {proxlane.mock_mode && (
@@ -607,7 +683,13 @@ export function ProxlaneAdminView({
 
 // --- 2. Users Admin Table ---
 
-export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+export function UsersAdminView({
+  lang = 'ja',
+  notify,
+}: {
+  lang?: Lang;
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
   const [users, setUsers] = useState<User[]>([]);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -626,10 +708,14 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
     <Stack gap="md">
       <Box>
         <Text fw={700} size="md">
-          ユーザー管理
+          {tr(lang, 'ユーザー管理', 'User Management')}
         </Text>
         <Text size="xs" c="dimmed">
-          ローカルアカウントおよび外部契約サイト連携ユーザーの権限・有効状態を管理します。
+          {tr(
+            lang,
+            'ローカルアカウントおよび外部契約サイト連携ユーザーの権限・有効状態を管理します。',
+            'Manage local accounts, external billing users, roles, and active status.'
+          )}
         </Text>
       </Box>
 
@@ -653,7 +739,7 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
               setDisplayName('');
               setPassword('');
               load();
-              notify('ユーザーを追加しました');
+              notify(tr(lang, 'ユーザーを追加しました', 'User created'));
             } catch (ex: any) {
               notify(ex.message, true);
             }
@@ -662,7 +748,7 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
           <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
             <TextInput
               required
-              placeholder="username"
+              placeholder={tr(lang, 'ユーザー名', 'username')}
               value={username}
               onChange={(e) => setUsername(e.currentTarget.value)}
             />
@@ -674,14 +760,14 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
               onChange={(e) => setEmail(e.currentTarget.value)}
             />
             <TextInput
-              placeholder="Display Name"
+              placeholder={tr(lang, '表示名', 'Display Name')}
               value={displayName}
               onChange={(e) => setDisplayName(e.currentTarget.value)}
             />
             <PasswordInput
               required
               minLength={8}
-              placeholder="Password (8+)"
+              placeholder={tr(lang, 'パスワード (8文字以上)', 'Password (8+)')}
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
@@ -694,7 +780,7 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
                   { value: 'admin', label: 'ADMIN' },
                 ]}
               />
-              <Button type="submit">作成</Button>
+              <Button type="submit">{tr(lang, '作成', 'Create')}</Button>
             </Group>
           </SimpleGrid>
         </form>
@@ -704,12 +790,12 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>USER</Table.Th>
-              <Table.Th>EMAIL</Table.Th>
-              <Table.Th w={110}>ROLE</Table.Th>
-              <Table.Th w={110}>STATUS</Table.Th>
+              <Table.Th>{tr(lang, 'ユーザー', 'USER')}</Table.Th>
+              <Table.Th>{tr(lang, 'メールアドレス', 'EMAIL')}</Table.Th>
+              <Table.Th w={110}>{tr(lang, '権限', 'ROLE')}</Table.Th>
+              <Table.Th w={110}>{tr(lang, '状態', 'STATUS')}</Table.Th>
               <Table.Th ta="right" w={210}>
-                ACTIONS
+                {tr(lang, '操作', 'ACTIONS')}
               </Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -736,7 +822,7 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
                 </Table.Td>
                 <Table.Td>
                   <Badge color={u.is_active ? 'teal' : 'red'} variant="outline">
-                    {u.is_active ? 'ACTIVE' : 'DISABLED'}
+                    {u.is_active ? tr(lang, '有効', 'ACTIVE') : tr(lang, '停止中', 'DISABLED')}
                   </Badge>
                 </Table.Td>
                 <Table.Td ta="right">
@@ -758,7 +844,7 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
                         }
                       }}
                     >
-                      権限切替
+                      {tr(lang, '権限切替', 'Toggle Role')}
                     </Button>
                     <Button
                       size="compact-xs"
@@ -775,14 +861,23 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
                         }
                       }}
                     >
-                      {u.is_active ? '停止' : '有効化'}
+                      {u.is_active ? tr(lang, '停止', 'Disable') : tr(lang, '有効化', 'Enable')}
                     </Button>
                     <ActionIcon
                       size="sm"
                       color="red"
                       variant="subtle"
                       onClick={async () => {
-                        if (!window.confirm(`${u.username} を削除しますか？`)) return;
+                        if (
+                          !window.confirm(
+                            tr(
+                              lang,
+                              `${u.username} を削除しますか？`,
+                              `Delete user ${u.username}?`
+                            )
+                          )
+                        )
+                          return;
                         try {
                           await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
                           load();
@@ -807,10 +902,12 @@ export function UsersAdminView({ notify }: { notify: (msg: string, isErr?: boole
 // --- 3. External Provisioning API & Webhooks ---
 
 export function ExternalAPIAdminView({
+  lang = 'ja',
   proxlane,
   onRefreshProxlane,
   notify,
 }: {
+  lang?: Lang;
   proxlane: ProxlaneOverview | null;
   onRefreshProxlane: () => void;
   notify: (msg: string, isErr?: boolean) => void;
@@ -830,7 +927,9 @@ export function ExternalAPIAdminView({
 
   const extTunnel = proxlane?.external_api_tunnel;
   const httpEndpoints = (proxlane?.reserved_endpoints || []).filter(
-    (ep) => ep.protocol === 'http' && (!ep.assigned_server_id || ep.assigned_server_id === '__external_api__')
+    (ep) =>
+      ep.protocol === 'http' &&
+      (!ep.assigned_server_id || ep.assigned_server_id === '__external_api__')
   );
 
   const updateExtTunnel = async (
@@ -849,7 +948,15 @@ export function ExternalAPIAdminView({
       });
       onRefreshProxlane();
       setTimeout(onRefreshProxlane, 600);
-      notify(enabled ? '外部API用 Proxlane トンネルを有効化しました' : '外部API用トンネルを停止しました');
+      notify(
+        enabled
+          ? tr(
+              lang,
+              '外部API用 Proxlane トンネルを有効化しました',
+              'Enabled dedicated Proxlane tunnel for External API'
+            )
+          : tr(lang, '外部API用トンネルを停止しました', 'Stopped External API tunnel')
+      );
     } catch (ex: any) {
       notify(ex.message, true);
     }
@@ -878,27 +985,39 @@ export function ExternalAPIAdminView({
     <Stack gap="md">
       <Box>
         <Text fw={700} size="md">
-          外部プロビジョニング API (`/api/external/v1`)
+          {tr(
+            lang,
+            '外部プロビジョニング API (/api/external/v1)',
+            'External Provisioning API (/api/external/v1)'
+          )}
         </Text>
         <Text size="xs" c="dimmed">
-          外部の契約サイト・決済システムからサーバーの自動構築・Suspend・解約削除を制御する API キー・Proxlane 専用公開トンネル・Webhook を管理します。
+          {tr(
+            lang,
+            '外部の契約サイト・決済システムからサーバーの自動構築・Suspend・解約削除を制御する API キー・Proxlane 専用公開トンネル・Webhook を管理します。',
+            'Manage scoped Application API keys, isolated Proxlane HTTPS tunnel exposure, and outbound Webhooks for billing portals.'
+          )}
         </Text>
       </Box>
 
-      {/* Dedicated Proxlane HTTP Tunnel for External API (Isolated from Admin Web UI!) */}
+      {/* Dedicated Proxlane HTTP Tunnel for External API */}
       <Paper p="md">
         <Group justify="space-between" wrap="wrap" mb="xs">
           <Group gap="xs">
             <Globe size={16} color="var(--mantine-color-teal-5)" />
             <Text fw={600} size="sm">
-              Proxlane 外部 API 専用公開トンネル（管理画面非露出・隔離ポート）
+              {tr(
+                lang,
+                'Proxlane 外部 API 専用公開トンネル（管理画面非露出・隔離ポート）',
+                'Dedicated Proxlane External API Tunnel (Isolated Listener)'
+              )}
             </Text>
-            {extTunnel && <TunnelStatusTag status={extTunnel.tunnel_status} />}
+            {extTunnel && <TunnelStatusTag status={extTunnel.tunnel_status} lang={lang} />}
           </Group>
 
           <Switch
             size="xs"
-            label="Proxlane HTTP 公開 ON (1枠使用)"
+            label={tr(lang, 'Proxlane HTTP 公開 ON (1枠使用)', 'Publish via Proxlane HTTP (1 slot)')}
             disabled={!proxlane?.configured}
             checked={Boolean(extTunnel?.enabled)}
             onChange={(ev) =>
@@ -912,7 +1031,20 @@ export function ExternalAPIAdminView({
         </Group>
 
         <Text size="xs" c="dimmed" mb="sm">
-          管理コンソール（Web UI）は LAN 内に閉じたまま、<Code className="mono-num">{extTunnel?.local_listen_addr || '127.0.0.1:8081'}</Code> で待受する <Code>/api/external/v1/*</Code> のみを Proxlane HTTPS トンネルで外部契約サイトへ安全に公開します。
+          {lang === 'ja' ? (
+            <>
+              管理コンソール（Web UI）は LAN 内に閉じたまま、
+              <Code className="mono-num">{extTunnel?.local_listen_addr || '127.0.0.1:8081'}</Code>{' '}
+              で待受する <Code>/api/external/v1/*</Code> のみを Proxlane HTTPS トンネルで外部契約サイトへ安全に公開します。
+            </>
+          ) : (
+            <>
+              Keeps the Admin Web UI private on your LAN while securely exposing only{' '}
+              <Code>/api/external/v1/*</Code> on{' '}
+              <Code className="mono-num">{extTunnel?.local_listen_addr || '127.0.0.1:8081'}</Code>{' '}
+              over Proxlane HTTPS.
+            </>
+          )}
         </Text>
 
         {proxlane?.configured ? (
@@ -929,14 +1061,25 @@ export function ExternalAPIAdminView({
                   )
                 }
                 data={[
-                  { value: 'reserved', label: '予約 HTTP ホスト (推奨・URL固定)' },
-                  { value: 'dynamic', label: '動的 HTTPS URL' },
+                  {
+                    value: 'reserved',
+                    label: tr(
+                      lang,
+                      '予約 HTTP ホスト (推奨・URL固定)',
+                      'Reserved HTTP Host (Recommended)'
+                    ),
+                  },
+                  { value: 'dynamic', label: tr(lang, '動的 HTTPS URL', 'Dynamic HTTPS URL') },
                 ]}
               />
 
               {(extTunnel?.assignment_mode || 'reserved') === 'reserved' && (
                 <Select
-                  placeholder={`空きHTTP予約枠から自動選択 (${httpEndpoints.length} 件)`}
+                  placeholder={tr(
+                    lang,
+                    `空きHTTP予約枠から自動選択 (${httpEndpoints.length} 件)`,
+                    `Auto-select free HTTP endpoint (${httpEndpoints.length} available)`
+                  )}
                   value={extTunnel?.reserved_endpoint_id || ''}
                   onChange={(v) =>
                     updateExtTunnel(Boolean(extTunnel?.enabled), 'reserved', v || undefined)
@@ -954,12 +1097,12 @@ export function ExternalAPIAdminView({
                 <Group justify="space-between" wrap="wrap" gap="xs">
                   <Group gap="xs">
                     <Text size="xs" c="dimmed" fw={600}>
-                      EXTERNAL BASE URL:
+                      {tr(lang, '外部公開ベースURL:', 'EXTERNAL BASE URL:')}
                     </Text>
                     <Code className="mono-num">
                       {extTunnel.public_url
                         ? `${extTunnel.public_url}/api/external/v1`
-                        : 'allocating https endpoint...'}
+                        : tr(lang, 'HTTPS エンドポイント割当中...', 'allocating https endpoint...')}
                     </Code>
                   </Group>
 
@@ -972,7 +1115,9 @@ export function ExternalAPIAdminView({
                           leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
                           onClick={copy}
                         >
-                          {copied ? 'Copied' : 'Copy Base URL'}
+                          {copied
+                            ? tr(lang, 'コピーしました', 'Copied')
+                            : tr(lang, 'ベースURLをコピー', 'Copy Base URL')}
                         </Button>
                       )}
                     </CopyButton>
@@ -984,7 +1129,11 @@ export function ExternalAPIAdminView({
         ) : (
           <Alert color="yellow" variant="light" py="xs">
             <Text size="xs">
-              Proxlane Automation Token が未設定です。「Proxlane 連携」画面でトークンを登録すると有効化できます。
+              {tr(
+                lang,
+                'Proxlane Automation Token が未設定です。「Proxlane 連携」画面でトークンを登録すると有効化できます。',
+                'Proxlane Automation Token is not configured. Link a token in the Proxlane tab first.'
+              )}
             </Text>
           </Alert>
         )}
@@ -992,7 +1141,7 @@ export function ExternalAPIAdminView({
 
       <Paper p="md">
         <Text fw={600} size="sm" mb="xs">
-          Application API キー発行
+          {tr(lang, 'Application API キー発行', 'Issue Application API Key')}
         </Text>
 
         {issuedPlainKey && (
@@ -1006,7 +1155,9 @@ export function ExternalAPIAdminView({
                     leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
                     onClick={copy}
                   >
-                    {copied ? 'Copied' : 'Copy Secret'}
+                    {copied
+                      ? tr(lang, 'コピー済み', 'Copied')
+                      : tr(lang, 'シークレットをコピー', 'Copy Secret')}
                   </Button>
                 )}
               </CopyButton>
@@ -1041,12 +1192,16 @@ export function ExternalAPIAdminView({
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mb="xs">
             <TextInput
               required
-              placeholder="Key Name (例: Billing Production)"
+              placeholder={tr(lang, 'キー名 (例: Billing Production)', 'Key Name (e.g. Billing Production)')}
               value={keyName}
               onChange={(e) => setKeyName(e.currentTarget.value)}
             />
             <TextInput
-              placeholder="Allowed IPs / CIDR (空欄=制限なし)"
+              placeholder={tr(
+                lang,
+                '許可IP / CIDR カンマ区切り (空欄=制限なし)',
+                'Allowed IPs / CIDR (blank = unrestricted)'
+              )}
               value={allowedIps}
               onChange={(e) => setAllowedIps(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
@@ -1066,18 +1221,18 @@ export function ExternalAPIAdminView({
             </Group>
           </Checkbox.Group>
 
-          <Button type="submit">API キー発行</Button>
+          <Button type="submit">{tr(lang, 'API キー発行', 'Generate API Key')}</Button>
         </form>
 
         <Table mt="sm">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>NAME</Table.Th>
-              <Table.Th w={150}>PREFIX</Table.Th>
-              <Table.Th>SCOPES</Table.Th>
-              <Table.Th w={170}>LAST USED</Table.Th>
+              <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+              <Table.Th w={150}>{tr(lang, 'プレフィックス', 'PREFIX')}</Table.Th>
+              <Table.Th>{tr(lang, 'スコープ', 'SCOPES')}</Table.Th>
+              <Table.Th w={170}>{tr(lang, '最終使用', 'LAST USED')}</Table.Th>
               <Table.Th ta="right" w={130}>
-                ACTIONS
+                {tr(lang, '操作', 'ACTIONS')}
               </Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -1091,7 +1246,7 @@ export function ExternalAPIAdminView({
                     </Text>
                     {k.is_revoked && (
                       <Badge size="xs" color="red" variant="outline">
-                        REVOKED
+                        {tr(lang, '失効済み', 'REVOKED')}
                       </Badge>
                     )}
                   </Group>
@@ -1106,7 +1261,7 @@ export function ExternalAPIAdminView({
                 </Table.Td>
                 <Table.Td>
                   <Text size="xs" className="mono-num" c="dimmed">
-                    {formatDateTime(k.last_used_at)}
+                    {formatDateTime(k.last_used_at, lang)}
                   </Text>
                 </Table.Td>
                 <Table.Td ta="right">
@@ -1123,7 +1278,7 @@ export function ExternalAPIAdminView({
                           load();
                         }}
                       >
-                        失効
+                        {tr(lang, '失効', 'Revoke')}
                       </Button>
                     )}
                     <ActionIcon
@@ -1149,7 +1304,7 @@ export function ExternalAPIAdminView({
 
       <Paper p="md">
         <Text fw={600} size="sm" mb="xs">
-          Outbound Webhook 通知先 (`HMAC-SHA256`)
+          {tr(lang, 'Outbound Webhook 通知先 (HMAC-SHA256)', 'Outbound Webhooks (HMAC-SHA256)')}
         </Text>
 
         {issuedWhSecret && (
@@ -1180,7 +1335,7 @@ export function ExternalAPIAdminView({
           <Group gap="xs" mb="sm">
             <TextInput
               required
-              placeholder="Webhook Name"
+              placeholder={tr(lang, 'Webhook 名', 'Webhook Name')}
               value={whName}
               onChange={(e) => setWhName(e.currentTarget.value)}
             />
@@ -1192,17 +1347,17 @@ export function ExternalAPIAdminView({
               onChange={(e) => setWhUrl(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
-            <Button type="submit">登録</Button>
+            <Button type="submit">{tr(lang, '登録', 'Register')}</Button>
           </Group>
         </form>
 
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>NAME</Table.Th>
-              <Table.Th>ENDPOINT URL</Table.Th>
+              <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+              <Table.Th>{tr(lang, '送信先 URL', 'ENDPOINT URL')}</Table.Th>
               <Table.Th ta="right" w={80}>
-                DELETE
+                {tr(lang, '削除', 'DELETE')}
               </Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -1238,7 +1393,7 @@ export function ExternalAPIAdminView({
         {deliveries.length > 0 && (
           <Box mt="sm">
             <Text size="xs" fw={600} c="dimmed" mb={4}>
-              RECENT DELIVERIES
+              {tr(lang, '最近の配信履歴', 'RECENT DELIVERIES')}
             </Text>
             {deliveries.slice(0, 6).map((d) => (
               <Group key={d.id} justify="space-between" py={2}>
@@ -1246,7 +1401,7 @@ export function ExternalAPIAdminView({
                   {d.event_type} ({d.status})
                 </Code>
                 <Text size="xs" className="mono-num" c="dimmed">
-                  HTTP {d.http_status} · {formatDateTime(d.created_at)}
+                  HTTP {d.http_status} · {formatDateTime(d.created_at, lang)}
                 </Text>
               </Group>
             ))}
@@ -1259,7 +1414,13 @@ export function ExternalAPIAdminView({
 
 // --- 4. Nodes, Game Templates, Audit Logs ---
 
-export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+export function NodesAdminView({
+  lang = 'ja',
+  notify,
+}: {
+  lang?: Lang;
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
   const [nodes, setNodes] = useState<NodeInfo[]>([]);
   const [name, setName] = useState('');
   const [addr, setAddr] = useState('');
@@ -1276,17 +1437,25 @@ export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boole
     <Stack gap="md">
       <Box>
         <Text fw={700} size="md">
-          ノード管理
+          {tr(lang, 'ノード管理', 'Node Management')}
         </Text>
         <Text size="xs" c="dimmed">
-          ゲームコンテナおよび Proxlane トンネルを実行するホストノード一覧です。
+          {tr(
+            lang,
+            'ゲームコンテナおよび Proxlane トンネルを実行するホストノード一覧です。',
+            'Manage host machines running game containers and Proxlane tunnels.'
+          )}
         </Text>
       </Box>
 
       {enrollToken && (
         <Alert color="teal" variant="light" py="xs">
           <Text size="xs" mb={4}>
-            増設マシンで以下のワンタイム登録コマンドを実行してください (15分有効):
+            {tr(
+              lang,
+              '増設マシンで以下のワンタイム登録コマンドを実行してください (15分有効):',
+              'Run this one-time enrollment command on your remote node (valid for 15 minutes):'
+            )}
           </Text>
           <Code block className="mono-num">
             {`proxpanel agent enroll --panel-url ${window.location.origin} --token ${enrollToken}`}
@@ -1320,7 +1489,7 @@ export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boole
           <Group gap="xs">
             <TextInput
               required
-              placeholder="Node Name (例: node-tokyo-2)"
+              placeholder={tr(lang, 'ノード名 (例: node-tokyo-2)', 'Node Name (e.g. node-tokyo-2)')}
               value={name}
               onChange={(e) => setName(e.currentTarget.value)}
             />
@@ -1331,7 +1500,7 @@ export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boole
               onChange={(e) => setAddr(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
-            <Button type="submit">増設トークン発行</Button>
+            <Button type="submit">{tr(lang, '増設トークン発行', 'Issue Enrollment Token')}</Button>
           </Group>
         </form>
       </Paper>
@@ -1340,10 +1509,10 @@ export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boole
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>NODE</Table.Th>
-              <Table.Th w={110}>STATUS</Table.Th>
-              <Table.Th>ADDRESS</Table.Th>
-              <Table.Th w={180}>CAPACITY</Table.Th>
+              <Table.Th>{tr(lang, 'ノード名', 'NODE')}</Table.Th>
+              <Table.Th w={110}>{tr(lang, '状態', 'STATUS')}</Table.Th>
+              <Table.Th>{tr(lang, 'アドレス', 'ADDRESS')}</Table.Th>
+              <Table.Th w={180}>{tr(lang, '容量', 'CAPACITY')}</Table.Th>
               <Table.Th w={180}>PROXLANE CLI</Table.Th>
               <Table.Th ta="right" w={70} />
             </Table.Tr>
@@ -1402,7 +1571,13 @@ export function NodesAdminView({ notify }: { notify: (msg: string, isErr?: boole
   );
 }
 
-export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: boolean) => void }) {
+export function TemplatesAdminView({
+  lang = 'ja',
+  notify,
+}: {
+  lang?: Lang;
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
   const [templates, setTemplates] = useState<GameTemplate[]>([]);
   const [yamlText, setYamlText] = useState('');
   const [showImport, setShowImport] = useState(false);
@@ -1419,21 +1594,29 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
       <Group justify="space-between">
         <Box>
           <Text fw={700} size="md">
-            ゲームテンプレート管理 (YAML Egg)
+            {tr(lang, 'ゲームテンプレート管理 (YAML Egg)', 'Game Templates (YAML Egg)')}
           </Text>
           <Text size="xs" c="dimmed">
-            公式同梱テンプレートおよびカスタム YAML テンプレートを管理します。
+            {tr(
+              lang,
+              '公式同梱テンプレートおよびカスタム YAML テンプレートを管理します。',
+              'Manage built-in official game templates and custom YAML templates.'
+            )}
           </Text>
         </Box>
         <Button leftSection={<FileCode size={14} />} onClick={() => setShowImport(true)}>
-          カスタム YAML 登録
+          {tr(lang, 'カスタム YAML 登録', 'Import Custom YAML')}
         </Button>
       </Group>
 
       <Modal
         opened={showImport}
         onClose={() => setShowImport(false)}
-        title="カスタム GameTemplate YAML インポート"
+        title={tr(
+          lang,
+          'カスタム GameTemplate YAML インポート',
+          'Import Custom GameTemplate YAML'
+        )}
         size="lg"
       >
         <Textarea
@@ -1445,7 +1628,7 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
         />
         <Group justify="flex-end" mt="sm">
           <Button variant="default" onClick={() => setShowImport(false)}>
-            キャンセル
+            {tr(lang, 'キャンセル', 'Cancel')}
           </Button>
           <Button
             onClick={async () => {
@@ -1457,13 +1640,13 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
                 setYamlText('');
                 setShowImport(false);
                 load();
-                notify('テンプレートを登録しました');
+                notify(tr(lang, 'テンプレートを登録しました', 'Template imported'));
               } catch (ex: any) {
                 notify(ex.message, true);
               }
             }}
           >
-            検証して保存
+            {tr(lang, '検証して保存', 'Validate & Save')}
           </Button>
         </Group>
       </Modal>
@@ -1472,10 +1655,10 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>TEMPLATE</Table.Th>
+              <Table.Th>{tr(lang, 'テンプレート名', 'TEMPLATE')}</Table.Th>
               <Table.Th w={190}>SLUG</Table.Th>
-              <Table.Th w={100}>SOURCE</Table.Th>
-              <Table.Th w={90}>VERSION</Table.Th>
+              <Table.Th w={100}>{tr(lang, '提供元', 'SOURCE')}</Table.Th>
+              <Table.Th w={90}>{tr(lang, 'バージョン', 'VERSION')}</Table.Th>
               <Table.Th ta="right" w={70} />
             </Table.Tr>
           </Table.Thead>
@@ -1499,7 +1682,9 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
                     color={t.source_type === 'official' ? 'teal' : 'gray'}
                     variant="outline"
                   >
-                    {t.source_type}
+                    {t.source_type === 'official'
+                      ? tr(lang, '公式', 'official')
+                      : tr(lang, 'カスタム', 'custom')}
                   </Badge>
                 </Table.Td>
                 <Table.Td>
@@ -1535,7 +1720,7 @@ export function TemplatesAdminView({ notify }: { notify: (msg: string, isErr?: b
   );
 }
 
-export function AuditLogsAdminView() {
+export function AuditLogsAdminView({ lang = 'ja' }: { lang?: Lang }) {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   useEffect(() => {
     apiFetch<{ data: AuditLog[] }>('/api/v1/admin/audit-logs').then((r) => setLogs(r.data));
@@ -1544,17 +1729,17 @@ export function AuditLogsAdminView() {
   return (
     <Stack gap="md">
       <Text fw={700} size="md">
-        操作監査ログ
+        {tr(lang, '操作監査ログ', 'Audit Logs')}
       </Text>
       <Paper p={0}>
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th w={180}>TIMESTAMP</Table.Th>
-              <Table.Th w={200}>ACTION</Table.Th>
-              <Table.Th>ACTOR</Table.Th>
-              <Table.Th w={140}>IP ADDRESS</Table.Th>
-              <Table.Th>TARGET</Table.Th>
+              <Table.Th w={180}>{tr(lang, '日時', 'TIMESTAMP')}</Table.Th>
+              <Table.Th w={200}>{tr(lang, '操作種別', 'ACTION')}</Table.Th>
+              <Table.Th>{tr(lang, '実行者', 'ACTOR')}</Table.Th>
+              <Table.Th w={140}>{tr(lang, 'IP アドレス', 'IP ADDRESS')}</Table.Th>
+              <Table.Th>{tr(lang, '対象', 'TARGET')}</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -1562,7 +1747,7 @@ export function AuditLogsAdminView() {
               <Table.Tr key={l.id}>
                 <Table.Td>
                   <Text size="xs" className="mono-num" c="dimmed">
-                    {formatDateTime(l.created_at)}
+                    {formatDateTime(l.created_at, lang)}
                   </Text>
                 </Table.Td>
                 <Table.Td>
@@ -1593,8 +1778,10 @@ export function AuditLogsAdminView() {
 }
 
 export function NotificationsAdminView({
+  lang = 'ja',
   notify,
 }: {
+  lang?: Lang;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const [cfg, setCfg] = useState<DiscordNotificationView | null>(null);
@@ -1621,19 +1808,35 @@ export function NotificationsAdminView({
   }, []);
 
   const eventLabels: Record<string, string> = {
-    'server.crashed': 'ゲームサーバー異常終了（Crash）検知時',
-    'backup.completed': '手動・定期バックアップ完了時',
-    'proxlane.alert': 'Proxlane トンネルエラー / 月間転送量 80% 到達時',
+    'server.crashed': tr(
+      lang,
+      'ゲームサーバー異常終了（Crash）検知時',
+      'Game server crash detected'
+    ),
+    'backup.completed': tr(
+      lang,
+      '手動・定期バックアップ完了時',
+      'Manual or scheduled backup completed'
+    ),
+    'proxlane.alert': tr(
+      lang,
+      'Proxlane トンネルエラー / 月間転送量 80% 到達時',
+      'Proxlane tunnel error or 80% monthly bandwidth alert'
+    ),
   };
 
   return (
     <Stack gap="md" maw={680}>
       <Box>
         <Text fw={700} size="md">
-          Discord Webhook アラート通知設定
+          {tr(lang, 'Discord Webhook アラート通知設定', 'Discord Webhook Alert Notifications')}
         </Text>
         <Text size="xs" c="dimmed">
-          Webhook URL はデータベース内で AES-256-GCM により暗号化保管され、画面には再表示されません。
+          {tr(
+            lang,
+            'Webhook URL はデータベース内で AES-256-GCM により暗号化保管され、画面には再表示されません。',
+            'Webhook URLs are encrypted at rest with AES-256-GCM and never exposed back in plaintext.'
+          )}
         </Text>
       </Box>
 
@@ -1642,22 +1845,22 @@ export function NotificationsAdminView({
           <Group gap="xs">
             <Bell size={15} color="var(--mantine-color-teal-5)" />
             <Text fw={600} size="sm">
-              DISCORD WEBHOOK CHANNEL
+              {tr(lang, 'Discord 通知チャンネル', 'DISCORD WEBHOOK CHANNEL')}
             </Text>
             {cfg?.configured ? (
               <Badge color="teal" variant="outline" className="mono-num">
-                CONFIGURED ({cfg.webhook_masked})
+                {tr(lang, '設定済み', 'CONFIGURED')} ({cfg.webhook_masked})
               </Badge>
             ) : (
               <Badge color="gray" variant="outline">
-                UNCONFIGURED
+                {tr(lang, '未設定', 'UNCONFIGURED')}
               </Badge>
             )}
           </Group>
 
           <Switch
             size="xs"
-            label="Discord 通知を有効化"
+            label={tr(lang, 'Discord 通知を有効化', 'Enable Discord Alerts')}
             checked={enabled}
             onChange={(e) => setEnabled(e.currentTarget.checked)}
           />
@@ -1668,7 +1871,11 @@ export function NotificationsAdminView({
             label="Discord Webhook URL"
             placeholder={
               cfg?.configured
-                ? '変更する場合のみ新しい https://discord.com/api/webhooks/... を入力'
+                ? tr(
+                    lang,
+                    '変更する場合のみ新しい https://discord.com/api/webhooks/... を入力',
+                    'Enter a new https://discord.com/api/webhooks/... URL only to replace it'
+                  )
                 : 'https://discord.com/api/webhooks/...'
             }
             value={webhookUrl}
@@ -1678,7 +1885,7 @@ export function NotificationsAdminView({
 
           <Box>
             <Text size="xs" fw={600} mb={6}>
-              通知対象イベント
+              {tr(lang, '通知対象イベント', 'Subscribed Events')}
             </Text>
             <Stack gap={6}>
               {(cfg?.available_events || ['server.crashed', 'backup.completed', 'proxlane.alert']).map(
@@ -1711,7 +1918,7 @@ export function NotificationsAdminView({
                 setTesting(true);
                 try {
                   await apiFetch('/api/v1/admin/notifications/discord/test', { method: 'POST' });
-                  notify('Discord へテスト通知を送信しました');
+                  notify(tr(lang, 'Discord へテスト通知を送信しました', 'Sent test alert to Discord'));
                 } catch (ex: any) {
                   notify(ex.message, true);
                 } finally {
@@ -1719,7 +1926,7 @@ export function NotificationsAdminView({
                 }
               }}
             >
-              テスト通知を送信
+              {tr(lang, 'テスト通知を送信', 'Send Test Alert')}
             </Button>
 
             <Button
@@ -1740,7 +1947,7 @@ export function NotificationsAdminView({
                   );
                   setCfg(updated);
                   setWebhookUrl('');
-                  notify('Discord 通知設定を保存しました');
+                  notify(tr(lang, 'Discord 通知設定を保存しました', 'Saved Discord notification settings'));
                 } catch (ex: any) {
                   notify(ex.message, true);
                 } finally {
@@ -1748,7 +1955,7 @@ export function NotificationsAdminView({
                 }
               }}
             >
-              設定を保存
+              {tr(lang, '設定を保存', 'Save Settings')}
             </Button>
           </Group>
         </Stack>

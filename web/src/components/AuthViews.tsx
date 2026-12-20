@@ -17,11 +17,16 @@ import {
 import { AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 import { User } from '../types';
+import { Lang, tr } from '../i18n';
 
 export function SetupWizardView({
+  lang,
+  onToggleLang,
   mockProxlane,
   onSuccess,
 }: {
+  lang: Lang;
+  onToggleLang: () => void;
   mockProxlane: boolean;
   onSuccess: (user: User) => void;
 }) {
@@ -50,7 +55,7 @@ export function SetupWizardView({
       });
       onSuccess(res.user);
     } catch (ex: any) {
-      setErr(ex.message || '初期セットアップに失敗しました');
+      setErr(ex.message || tr(lang, '初期セットアップに失敗しました', 'Initial setup failed'));
     } finally {
       setLoading(false);
     }
@@ -59,20 +64,29 @@ export function SetupWizardView({
   return (
     <Center mih="100vh" p="md">
       <Paper w="100%" maw={480} p="lg">
-        <Group gap="xs" mb="xs">
-          <img
-            src="/logo.png"
-            alt="Proxpanel"
-            width={24}
-            height={24}
-            style={{ display: 'block' }}
-          />
-          <Text fw={700} size="sm" lts="0.02em">
-            Proxpanel // Initial Provisioning
-          </Text>
+        <Group justify="space-between" mb="xs">
+          <Group gap="xs">
+            <img
+              src="/logo.png"
+              alt="Proxpanel"
+              width={24}
+              height={24}
+              style={{ display: 'block' }}
+            />
+            <Text fw={700} size="sm" lts="0.02em">
+              {tr(lang, 'Proxpanel // 初期セットアップ', 'Proxpanel // Initial Provisioning')}
+            </Text>
+          </Group>
+          <Button size="compact-xs" variant="default" className="mono-num" onClick={onToggleLang}>
+            {lang.toUpperCase()}
+          </Button>
         </Group>
         <Text size="xs" c="dimmed" mb="md">
-          初期管理者アカウントを作成し、コントロールプレーンを初期化します。
+          {tr(
+            lang,
+            '初期管理者アカウントを作成し、コントロールプレーンを初期化します。',
+            'Create the initial administrator account to initialize the control plane.'
+          )}
         </Text>
 
         {err && (
@@ -85,14 +99,14 @@ export function SetupWizardView({
           <Stack gap="sm">
             <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
               <TextInput
-                label="ユーザー名"
+                label={tr(lang, 'ユーザー名', 'Username')}
                 required
                 value={username}
                 onChange={(e) => setUsername(e.currentTarget.value)}
                 styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
               <TextInput
-                label="表示名"
+                label={tr(lang, '表示名', 'Display Name')}
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.currentTarget.value)}
@@ -100,7 +114,7 @@ export function SetupWizardView({
             </SimpleGrid>
 
             <TextInput
-              label="メールアドレス"
+              label={tr(lang, 'メールアドレス', 'Email Address')}
               type="email"
               required
               value={email}
@@ -109,14 +123,18 @@ export function SetupWizardView({
             />
 
             <PasswordInput
-              label="管理者パスワード (8文字以上)"
+              label={tr(lang, '管理者パスワード (8文字以上)', 'Admin Password (8+ characters)')}
               required
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
 
-            <Divider my={4} label="Proxlane Tunnel Integration (Optional)" labelPosition="left" />
+            <Divider
+              my={4}
+              label={tr(lang, 'Proxlane トンネル連携 (任意)', 'Proxlane Tunnel Integration (Optional)')}
+              labelPosition="left"
+            />
 
             <Box>
               <Group justify="space-between" mb={4}>
@@ -130,7 +148,7 @@ export function SetupWizardView({
                     size="xs"
                     onClick={() => setProxlaneToken('pxl_pro_demo_token_2026')}
                   >
-                    開発用モックトークンをセット
+                    {tr(lang, '開発用モックトークンをセット', 'Use demo mock token')}
                   </Anchor>
                 )}
               </Group>
@@ -143,7 +161,7 @@ export function SetupWizardView({
             </Box>
 
             <Button type="submit" fullWidth loading={loading} mt="xs">
-              初期化して管理コンソールを開く
+              {tr(lang, '初期化して管理コンソールを開く', 'Initialize & Open Console')}
             </Button>
           </Stack>
         </form>
@@ -152,7 +170,15 @@ export function SetupWizardView({
   );
 }
 
-export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
+export function LoginView({
+  lang,
+  onToggleLang,
+  onSuccess,
+}: {
+  lang: Lang;
+  onToggleLang: () => void;
+  onSuccess: (user: User) => void;
+}) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -174,7 +200,7 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
       if (ex.code === 'TOTP_REQUIRED') {
         setNeedsTotp(true);
       }
-      setErr(ex.message || '認証に失敗しました');
+      setErr(ex.message || tr(lang, '認証に失敗しました', 'Authentication failed'));
     } finally {
       setLoading(false);
     }
@@ -183,20 +209,25 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
   return (
     <Center mih="100vh" p="md">
       <Paper w="100%" maw={380} p="lg">
-        <Group gap="xs" mb={4}>
-          <img
-            src="/logo.png"
-            alt="Proxpanel"
-            width={24}
-            height={24}
-            style={{ display: 'block' }}
-          />
-          <Text fw={700} size="sm" lts="0.02em">
-            Proxpanel
-          </Text>
+        <Group justify="space-between" mb={4}>
+          <Group gap="xs">
+            <img
+              src="/logo.png"
+              alt="Proxpanel"
+              width={24}
+              height={24}
+              style={{ display: 'block' }}
+            />
+            <Text fw={700} size="sm" lts="0.02em">
+              Proxpanel
+            </Text>
+          </Group>
+          <Button size="compact-xs" variant="default" className="mono-num" onClick={onToggleLang}>
+            {lang.toUpperCase()}
+          </Button>
         </Group>
         <Text size="xs" c="dimmed" mb="md">
-          ゲームサーバー管理コンソールへサインイン
+          {tr(lang, 'ゲームサーバー管理コンソールへサインイン', 'Sign in to Game Server Management Console')}
         </Text>
 
         {err && (
@@ -214,31 +245,33 @@ export function LoginView({ onSuccess }: { onSuccess: (user: User) => void }) {
         <form onSubmit={handleSubmit}>
           <Stack gap="sm">
             <TextInput
-              label="ユーザー名 / メールアドレス"
+              label={tr(lang, 'ユーザー名 / メールアドレス', 'Username / Email')}
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.currentTarget.value)}
               styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
             />
             <PasswordInput
-              label="パスワード"
+              label={tr(lang, 'パスワード', 'Password')}
               required
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
             {needsTotp && (
               <TextInput
-                label="二要素認証コード (6桁)"
+                label={tr(lang, '二要素認証コード (6桁)', '2FA Verification Code (6 digits)')}
                 placeholder="123456"
                 required
                 maxLength={6}
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.currentTarget.value)}
-                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', letterSpacing: '0.15em' } }}
+                styles={{
+                  input: { fontFamily: 'var(--mantine-font-family-monospace)', letterSpacing: '0.15em' },
+                }}
               />
             )}
             <Button type="submit" fullWidth loading={loading} mt="xs">
-              サインイン
+              {tr(lang, 'サインイン', 'Sign In')}
             </Button>
           </Stack>
         </form>

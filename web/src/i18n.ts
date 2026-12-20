@@ -1,5 +1,9 @@
 export type Lang = 'ja' | 'en';
 
+export function tr(lang: Lang, ja: string, en: string): string {
+  return lang === 'ja' ? ja : en;
+}
+
 export const dict = {
   ja: {
     dashboard: 'サーバー一覧',
@@ -15,11 +19,12 @@ export const dict = {
     newServer: '新規サーバー作成',
     plan: '契約プラン',
     tunnelUsage: 'トンネル使用数',
-    availableSlots: '利用可能枠',
+    availableSlots: '空き枠',
     reservedSlots: '予約固定枠',
     bandwidth: '月間転送量',
     publicAddress: '公開アドレス',
     externalPublish: '外部公開',
+    copy: 'コピー',
     copied: 'コピーしました',
     start: '起動',
     stop: '停止',
@@ -48,11 +53,12 @@ export const dict = {
     newServer: 'Create Server',
     plan: 'Plan',
     tunnelUsage: 'Active Tunnels',
-    availableSlots: 'Available',
+    availableSlots: 'Avail',
     reservedSlots: 'Reserved Slots',
     bandwidth: 'Monthly Bandwidth',
     publicAddress: 'Public Address',
     externalPublish: 'Public Tunnel',
+    copy: 'Copy',
     copied: 'Copied!',
     start: 'Start',
     stop: 'Stop',
@@ -77,9 +83,9 @@ export function formatBytes(bytes: number): string {
   return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
 }
 
-export function formatDateTime(iso?: string): string {
+export function formatDateTime(iso?: string, lang: Lang = 'ja'): string {
   if (!iso) return '-';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  return d.toLocaleString(lang === 'ja' ? 'ja-JP' : 'en-US');
 }

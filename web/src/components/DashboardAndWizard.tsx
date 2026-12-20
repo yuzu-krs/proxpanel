@@ -34,45 +34,53 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { GameTemplate, ProxlaneOverview, Server, User } from '../types';
-import { dict, formatBytes, Lang } from '../i18n';
+import { dict, formatBytes, Lang, tr } from '../i18n';
 
-export function StatusIndicator({ status, suspended }: { status: string; suspended?: boolean }) {
+export function StatusIndicator({
+  status,
+  suspended,
+  lang = 'ja',
+}: {
+  status: string;
+  suspended?: boolean;
+  lang?: Lang;
+}) {
   if (suspended) {
     return (
       <Badge color="yellow" variant="outline">
-        SUSPENDED
+        {tr(lang, '一時停止中', 'SUSPENDED')}
       </Badge>
     );
   }
-  const cfg: Record<string, { color: string; label: string }> = {
-    running: { color: 'teal', label: 'RUNNING' },
-    starting: { color: 'cyan', label: 'STARTING' },
-    installing: { color: 'blue', label: 'INSTALLING' },
-    stopping: { color: 'yellow', label: 'STOPPING' },
-    crashed: { color: 'red', label: 'CRASHED' },
-    install_failed: { color: 'red', label: 'FAILED' },
-    stopped: { color: 'gray', label: 'STOPPED' },
+  const cfg: Record<string, { color: string; ja: string; en: string }> = {
+    running: { color: 'teal', ja: '稼働中', en: 'RUNNING' },
+    starting: { color: 'cyan', ja: '起動中', en: 'STARTING' },
+    installing: { color: 'blue', ja: '導入中', en: 'INSTALLING' },
+    stopping: { color: 'yellow', ja: '停止処理中', en: 'STOPPING' },
+    crashed: { color: 'red', ja: '異常終了', en: 'CRASHED' },
+    install_failed: { color: 'red', ja: '導入失敗', en: 'FAILED' },
+    stopped: { color: 'gray', ja: '停止中', en: 'STOPPED' },
   };
   const item = cfg[status] || cfg.stopped;
   return (
     <Badge color={item.color} variant={status === 'running' ? 'light' : 'outline'}>
-      {item.label}
+      {lang === 'ja' ? item.ja : item.en}
     </Badge>
   );
 }
 
-export function TunnelStatusTag({ status }: { status: string }) {
-  const cfg: Record<string, { color: string; label: string }> = {
-    connected: { color: 'teal', label: 'CONNECTED' },
-    starting: { color: 'cyan', label: 'DIALING' },
-    reconnecting: { color: 'yellow', label: 'RETRYING' },
-    error: { color: 'red', label: 'ERROR' },
-    stopped: { color: 'gray', label: 'IDLE' },
+export function TunnelStatusTag({ status, lang = 'ja' }: { status: string; lang?: Lang }) {
+  const cfg: Record<string, { color: string; ja: string; en: string }> = {
+    connected: { color: 'teal', ja: '接続済み', en: 'CONNECTED' },
+    starting: { color: 'cyan', ja: '接続中', en: 'DIALING' },
+    reconnecting: { color: 'yellow', ja: '再接続中', en: 'RETRYING' },
+    error: { color: 'red', ja: 'エラー', en: 'ERROR' },
+    stopped: { color: 'gray', ja: '待機中', en: 'IDLE' },
   };
   const item = cfg[status] || cfg.stopped;
   return (
     <Badge size="xs" color={item.color} variant="outline">
-      {item.label}
+      {lang === 'ja' ? item.ja : item.en}
     </Badge>
   );
 }
@@ -157,11 +165,11 @@ export function DashboardView({
                     {proxlane.plan_name}
                   </Text>
                   <Badge size="xs" color={proxlane.udp_allowed ? 'teal' : 'gray'} variant="outline">
-                    {proxlane.udp_allowed ? 'TCP + UDP' : 'TCP ONLY'}
+                    {proxlane.udp_allowed ? 'TCP + UDP' : tr(lang, 'TCPのみ', 'TCP ONLY')}
                   </Badge>
                   {proxlane.sync_status === 'degraded' && (
                     <Badge size="xs" color="yellow" variant="outline">
-                      CACHED
+                      {tr(lang, 'キャッシュ', 'CACHED')}
                     </Badge>
                   )}
                 </Group>
@@ -212,15 +220,19 @@ export function DashboardView({
             <Group justify="space-between">
               <Group gap="xs">
                 <Badge color="gray" variant="outline">
-                  PROXLANE UNLINKED
+                  {t.unconfigured}
                 </Badge>
                 <Text size="xs" c="dimmed">
-                  外部公開を行うには Proxlane Automation Token を設定してください。
+                  {tr(
+                    lang,
+                    '外部公開を行うには Proxlane Automation Token を設定してください。',
+                    'Configure a Proxlane Automation Token to publish game servers externally.'
+                  )}
                 </Text>
               </Group>
               {user.global_role === 'admin' && (
                 <Anchor component="button" size="xs" fw={600} onClick={onOpenProxlaneAdmin}>
-                  Proxlane 連携設定を開く →
+                  {tr(lang, 'Proxlane 連携設定を開く →', 'Configure Proxlane →')}
                 </Anchor>
               )}
             </Group>
@@ -231,7 +243,11 @@ export function DashboardView({
       {proxlane?.configured && bwPct >= 80 && (
         <Alert color="yellow" variant="light" icon={<AlertTriangle size={16} />} py="xs">
           <Text size="xs">
-            Proxlane 月間転送量の {bwPct}% を消費しています。上限到達時は新規トンネル通信が制限されます。
+            {tr(
+              lang,
+              `Proxlane 月間転送量の ${bwPct}% を消費しています。上限到達時は新規トンネル通信が制限されます。`,
+              `${bwPct}% of your monthly Proxlane bandwidth has been used. Tunnel traffic will pause at 100%.`
+            )}
           </Text>
         </Alert>
       )}
@@ -258,7 +274,7 @@ export function DashboardView({
       {servers.length === 0 ? (
         <Paper p="xl" ta="center">
           <Text size="xs" c="dimmed" mb="sm">
-            登録されているゲームサーバーがありません。
+            {tr(lang, '登録されているゲームサーバーがありません。', 'No game servers have been created yet.')}
           </Text>
           {user.global_role === 'admin' && (
             <Button leftSection={<Plus size={14} />} onClick={onOpenCreate}>
@@ -272,13 +288,13 @@ export function DashboardView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>INSTANCE</Table.Th>
-                  <Table.Th>STATE</Table.Th>
-                  <Table.Th>PROXLANE ENDPOINT</Table.Th>
+                  <Table.Th>{tr(lang, 'サーバー', 'INSTANCE')}</Table.Th>
+                  <Table.Th>{tr(lang, '状態', 'STATE')}</Table.Th>
+                  <Table.Th>{tr(lang, 'Proxlane 公開アドレス', 'PROXLANE ENDPOINT')}</Table.Th>
                   <Table.Th w={140}>CPU</Table.Th>
-                  <Table.Th w={160}>MEMORY</Table.Th>
+                  <Table.Th w={160}>{tr(lang, 'メモリ', 'MEMORY')}</Table.Th>
                   <Table.Th ta="right" w={120}>
-                    POWER
+                    {tr(lang, '電源操作', 'POWER')}
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -307,7 +323,7 @@ export function DashboardView({
                       </Table.Td>
 
                       <Table.Td>
-                        <StatusIndicator status={srv.status} suspended={srv.is_suspended} />
+                        <StatusIndicator status={srv.status} suspended={srv.is_suspended} lang={lang} />
                       </Table.Td>
 
                       <Table.Td onClick={(e) => e.stopPropagation()}>
@@ -321,12 +337,13 @@ export function DashboardView({
                             {p.tunnel_enabled ? (
                               <>
                                 <Text size="xs" className="mono-num" fw={500}>
-                                  {p.public_address || 'allocating on boot...'}
+                                  {p.public_address ||
+                                    tr(lang, '起動時に割当...', 'allocating on boot...')}
                                 </Text>
                                 {p.public_address && (
                                   <CopyButton value={p.public_address} timeout={1400}>
                                     {({ copied, copy }) => (
-                                      <Tooltip label={copied ? t.copied : 'Copy'} withArrow>
+                                      <Tooltip label={copied ? t.copied : t.copy} withArrow>
                                         <ActionIcon size="xs" variant="subtle" onClick={copy}>
                                           {copied ? <Check size={12} /> : <Copy size={12} />}
                                         </ActionIcon>
@@ -334,11 +351,11 @@ export function DashboardView({
                                     )}
                                   </CopyButton>
                                 )}
-                                <TunnelStatusTag status={p.tunnel_status} />
+                                <TunnelStatusTag status={p.tunnel_status} lang={lang} />
                               </>
                             ) : (
                               <Text size="xs" c="dimmed">
-                                Tunnel OFF
+                                {tr(lang, '公開 OFF', 'Tunnel OFF')}
                               </Text>
                             )}
                           </Group>
@@ -416,10 +433,12 @@ export function DashboardView({
 }
 
 export function CreateServerModal({
+  lang,
   proxlane,
   onClose,
   onCreated,
 }: {
+  lang: Lang;
   proxlane: ProxlaneOverview | null;
   onClose: () => void;
   onCreated: (srv: Server) => void;
@@ -503,14 +522,19 @@ export function CreateServerModal({
       });
       onCreated(srv);
     } catch (ex: any) {
-      setErr(ex.message || 'サーバー作成に失敗しました');
+      setErr(ex.message || tr(lang, 'サーバー作成に失敗しました', 'Failed to create server'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Modal opened onClose={onClose} title="新規ゲームサーバー作成" size="lg">
+    <Modal
+      opened
+      onClose={onClose}
+      title={tr(lang, '新規ゲームサーバー作成', 'Create Game Server')}
+      size="lg"
+    >
       {err && (
         <Alert color="red" variant="light" mb="sm" py="xs">
           <Text size="xs">{err}</Text>
@@ -518,23 +542,26 @@ export function CreateServerModal({
       )}
 
       <Stepper active={step} onStepClick={setStep} size="xs" mb="md">
-        <Stepper.Step label="テンプレート" description="ゲーム種別・所有者">
+        <Stepper.Step
+          label={tr(lang, 'テンプレート', 'Template')}
+          description={tr(lang, 'ゲーム種別・所有者', 'Game & Owner')}
+        >
           <Stack gap="sm" mt="xs">
             <Select
-              label="ゲームテンプレート"
+              label={tr(lang, 'ゲームテンプレート', 'Game Template')}
               data={templates.map((t) => ({ value: t.slug, label: `${t.name} (${t.slug})` }))}
               value={selectedSlug}
               onChange={onSelectTemplate}
             />
             <TextInput
-              label="サーバー名"
+              label={tr(lang, 'サーバー名', 'Server Name')}
               required
               value={name}
               onChange={(e) => setName(e.currentTarget.value)}
             />
             {users.length > 0 && (
               <Select
-                label="オーナーユーザー"
+                label={tr(lang, 'オーナーユーザー', 'Owner User')}
                 data={users.map((u) => ({
                   value: u.id,
                   label: `${u.display_name} (@${u.username} / ${u.email})`,
@@ -546,11 +573,14 @@ export function CreateServerModal({
           </Stack>
         </Stepper.Step>
 
-        <Stepper.Step label="リソース・公開" description="CPU/RAM・Proxlane">
+        <Stepper.Step
+          label={tr(lang, 'リソース・公開', 'Resources & Tunnel')}
+          description={tr(lang, 'CPU/RAM・Proxlane', 'CPU/RAM & Proxlane')}
+        >
           <Stack gap="sm" mt="xs">
             <SimpleGrid cols={3} spacing="sm">
               <NumberInput
-                label="MEMORY (MB)"
+                label={tr(lang, 'メモリ上限 (MB)', 'MEMORY (MB)')}
                 min={512}
                 step={512}
                 value={memoryMB}
@@ -558,7 +588,7 @@ export function CreateServerModal({
                 styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
               <NumberInput
-                label="CPU (% / 100=1Core)"
+                label={tr(lang, 'CPU 上限 (% / 100=1コア)', 'CPU (% / 100=1 Core)')}
                 min={50}
                 step={50}
                 value={cpuPercent}
@@ -566,7 +596,7 @@ export function CreateServerModal({
                 styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
               <NumberInput
-                label="DISK (MB)"
+                label={tr(lang, 'ディスク上限 (MB)', 'DISK (MB)')}
                 min={1024}
                 step={1024}
                 value={diskMB}
@@ -579,14 +609,15 @@ export function CreateServerModal({
               <Group justify="space-between" mb={tunnelEnabled ? 'sm' : 0}>
                 <Box>
                   <Text size="xs" fw={600}>
-                    Proxlane 外部公開トンネル
+                    {tr(lang, 'Proxlane 外部公開トンネル', 'Proxlane Public Tunnel')}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    利用可能枠: {proxlane?.available_tunnels ?? 0} / {proxlane?.max_tunnels ?? 0}
+                    {tr(lang, '利用可能枠', 'Available Slots')}: {proxlane?.available_tunnels ?? 0} /{' '}
+                    {proxlane?.max_tunnels ?? 0}
                   </Text>
                 </Box>
                 <Switch
-                  label="公開 ON"
+                  label={tr(lang, '公開 ON', 'Publish ON')}
                   checked={tunnelEnabled}
                   onChange={(e) => setTunnelEnabled(e.currentTarget.checked)}
                 />
@@ -600,14 +631,24 @@ export function CreateServerModal({
                     value={assignMode}
                     onChange={(v) => setAssignMode(v as 'dynamic' | 'reserved')}
                     data={[
-                      { value: 'dynamic', label: '動的ポート (自動割当)' },
-                      { value: 'reserved', label: '予約固定エンドポイント' },
+                      {
+                        value: 'dynamic',
+                        label: tr(lang, '動的ポート (自動割当)', 'Dynamic Port (Auto)'),
+                      },
+                      {
+                        value: 'reserved',
+                        label: tr(lang, '予約固定エンドポイント', 'Reserved Endpoint'),
+                      },
                     ]}
                   />
                   {assignMode === 'reserved' && (
                     <Select
-                      label="使用する固定エンドポイント"
-                      placeholder={`空き枠から自動選択 (${freeReserved.length} 枠利用可)`}
+                      label={tr(lang, '使用する固定エンドポイント', 'Reserved Endpoint')}
+                      placeholder={tr(
+                        lang,
+                        `空き枠から自動選択 (${freeReserved.length} 枠利用可)`,
+                        `Auto-select from free endpoints (${freeReserved.length} available)`
+                      )}
                       clearable
                       value={reservedEpId}
                       onChange={(v) => setReservedEpId(v || '')}
@@ -623,7 +664,10 @@ export function CreateServerModal({
           </Stack>
         </Stepper.Step>
 
-        <Stepper.Step label="起動変数" description="バージョン・EULA">
+        <Stepper.Step
+          label={tr(lang, '起動変数', 'Variables')}
+          description={tr(lang, 'バージョン・EULA', 'Version & EULA')}
+        >
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="xs">
             {(currentTmpl?.spec?.variables || [])
               .filter((v) => v.user_viewable)
@@ -631,7 +675,7 @@ export function CreateServerModal({
                 v.type === 'boolean' ? (
                   <Select
                     key={v.key}
-                    label={`${v.name} (${v.key})`}
+                    label={lang === 'ja' ? `${v.name} (${v.key})` : v.key}
                     value={vars[v.key] ?? v.default}
                     onChange={(val) => val && setVars({ ...vars, [v.key]: val })}
                     data={[
@@ -642,7 +686,7 @@ export function CreateServerModal({
                 ) : (
                   <TextInput
                     key={v.key}
-                    label={`${v.name} (${v.key})`}
+                    label={lang === 'ja' ? `${v.name} (${v.key})` : v.key}
                     disabled={!v.user_editable}
                     value={vars[v.key] ?? v.default}
                     onChange={(e) => setVars({ ...vars, [v.key]: e.currentTarget.value })}
@@ -656,13 +700,13 @@ export function CreateServerModal({
 
       <Group justify="space-between" mt="md">
         <Button variant="default" onClick={step === 0 ? onClose : () => setStep(step - 1)}>
-          {step === 0 ? 'キャンセル' : '戻る'}
+          {step === 0 ? tr(lang, 'キャンセル', 'Cancel') : tr(lang, '戻る', 'Back')}
         </Button>
         {step < 2 ? (
-          <Button onClick={() => setStep(step + 1)}>次へ</Button>
+          <Button onClick={() => setStep(step + 1)}>{tr(lang, '次へ', 'Next')}</Button>
         ) : (
           <Button loading={loading} onClick={submitCreate}>
-            プロビジョニング開始
+            {tr(lang, 'プロビジョニング開始', 'Start Provisioning')}
           </Button>
         )}
       </Group>

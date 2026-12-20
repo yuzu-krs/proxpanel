@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from './api';
 import { ProxlaneOverview, Server, User } from './types';
-import { dict, Lang } from './i18n';
+import { dict, Lang, tr } from './i18n';
 import { LoginView, SetupWizardView } from './components/AuthViews';
 import { CreateServerModal, DashboardView } from './components/DashboardAndWizard';
 import { ServerDetailView } from './components/ServerDetailView';
@@ -73,6 +73,12 @@ export function App() {
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.getItem('proxpanel_lang') === 'en' ? 'en' : 'ja'
   );
+
+  const toggleLang = () => {
+    const next: Lang = lang === 'ja' ? 'en' : 'ja';
+    setLang(next);
+    localStorage.setItem('proxpanel_lang', next);
+  };
 
   const [page, setPage] = useState<NavPage>('dashboard');
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
@@ -141,7 +147,7 @@ export function App() {
     return (
       <Box p="xl">
         <Text size="xs" ff="monospace" c="dimmed">
-          Initializing Proxpanel...
+          {tr(lang, 'Proxpanel を読み込んでいます...', 'Initializing Proxpanel...')}
         </Text>
       </Box>
     );
@@ -150,6 +156,8 @@ export function App() {
   if (!setupCompleted) {
     return (
       <SetupWizardView
+        lang={lang}
+        onToggleLang={toggleLang}
         mockProxlane={mockProxlane}
         onSuccess={(u) => {
           setSetupCompleted(true);
@@ -160,7 +168,7 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginView onSuccess={(u) => setUser(u)} />;
+    return <LoginView lang={lang} onToggleLang={toggleLang} onSuccess={(u) => setUser(u)} />;
   }
 
   const t = dict[lang];
@@ -211,19 +219,15 @@ export function App() {
           <Group gap="xs">
             {proxlane?.configured && (
               <Badge variant="outline" color="teal" className="mono-num" visibleFrom="xs">
-                {proxlane.plan_name.toUpperCase()} · TUNNELS {proxlane.used_tunnels_total}/
-                {proxlane.max_tunnels}
+                {proxlane.plan_name.toUpperCase()} · {tr(lang, 'トンネル', 'TUNNELS')}{' '}
+                {proxlane.used_tunnels_total}/{proxlane.max_tunnels}
               </Badge>
             )}
             <Button
               size="compact-xs"
               variant="default"
               className="mono-num"
-              onClick={() => {
-                const next = lang === 'ja' ? 'en' : 'ja';
-                setLang(next);
-                localStorage.setItem('proxpanel_lang', next);
-              }}
+              onClick={toggleLang}
             >
               {lang.toUpperCase()}
             </Button>
@@ -323,7 +327,7 @@ export function App() {
                 setSelectedServerId(null);
                 setPage('dashboard');
                 refreshData();
-                notify('サーバーを削除しました');
+                notify(tr(lang, 'サーバーを削除しました', 'Server deleted'));
               }}
               onGlobalRefresh={refreshData}
               notify={notify}
@@ -331,24 +335,32 @@ export function App() {
           )}
 
           {page === 'proxlane' && isAdmin && (
-            <ProxlaneAdminView proxlane={proxlane} onRefresh={refreshData} notify={notify} />
+            <ProxlaneAdminView
+              lang={lang}
+              proxlane={proxlane}
+              onRefresh={refreshData}
+              notify={notify}
+            />
           )}
 
-          {page === 'users' && isAdmin && <UsersAdminView notify={notify} />}
+          {page === 'users' && isAdmin && <UsersAdminView lang={lang} notify={notify} />}
 
           {page === 'external-api' && isAdmin && (
             <ExternalAPIAdminView
+              lang={lang}
               proxlane={proxlane}
               onRefreshProxlane={refreshData}
               notify={notify}
             />
           )}
 
-          {page === 'templates' && isAdmin && <TemplatesAdminView notify={notify} />}
+          {page === 'templates' && isAdmin && <TemplatesAdminView lang={lang} notify={notify} />}
 
-          {page === 'notifications' && isAdmin && <NotificationsAdminView notify={notify} />}
+          {page === 'notifications' && isAdmin && (
+            <NotificationsAdminView lang={lang} notify={notify} />
+          )}
 
-          {page === 'audit' && isAdmin && <AuditLogsAdminView />}
+          {page === 'audit' && isAdmin && <AuditLogsAdminView lang={lang} />}
 
           {page === 'account' && (
             <Stack gap="md" maw={560}>
@@ -358,13 +370,17 @@ export function App() {
 
               <Paper p="md">
                 <Text fw={600} size="sm" mb="xs">
-                  パスワード変更
+                  {tr(lang, 'パスワード変更', 'Change Password')}
                 </Text>
                 <Group gap="xs">
                   <PasswordInput
                     style={{ flex: 1 }}
                     minLength={8}
-                    placeholder="新しいパスワード (8文字以上)"
+                    placeholder={tr(
+                      lang,
+                      '新しいパスワード (8文字以上)',
+                      'New password (8+ characters)'
+                    )}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.currentTarget.value)}
                   />
@@ -376,13 +392,13 @@ export function App() {
                           body: JSON.stringify({ new_password: newPassword }),
                         });
                         setNewPassword('');
-                        notify('パスワードを更新しました');
+                        notify(tr(lang, 'パスワードを更新しました', 'Password updated'));
                       } catch (ex: any) {
                         notify(ex.message, true);
                       }
                     }}
                   >
-                    更新
+                    {tr(lang, '更新', 'Update')}
                   </Button>
                 </Group>
               </Paper>
@@ -392,23 +408,29 @@ export function App() {
                   <Group gap={6}>
                     <ShieldCheck size={15} color="var(--mantine-color-teal-5)" />
                     <Text fw={600} size="sm">
-                      二要素認証 (TOTP 2FA)
+                      {tr(lang, '二要素認証 (TOTP 2FA)', 'Two-Factor Authentication (TOTP 2FA)')}
                     </Text>
                   </Group>
                   <Badge color={user.totp_enabled ? 'teal' : 'gray'} variant="outline">
-                    {user.totp_enabled ? 'ENABLED' : 'DISABLED'}
+                    {user.totp_enabled
+                      ? tr(lang, '有効', 'ENABLED')
+                      : tr(lang, '無効', 'DISABLED')}
                   </Badge>
                 </Group>
 
                 {user.totp_enabled ? (
                   <Stack gap="xs">
                     <Text size="xs" c="dimmed">
-                      現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。
+                      {tr(
+                        lang,
+                        '現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。',
+                        '2FA is currently active. Enter your current password to disable it.'
+                      )}
                     </Text>
                     <Group gap="xs">
                       <PasswordInput
                         style={{ flex: 1 }}
-                        placeholder="現在のパスワード"
+                        placeholder={tr(lang, '現在のパスワード', 'Current password')}
                         value={totpDisablePw}
                         onChange={(e) => setTotpDisablePw(e.currentTarget.value)}
                       />
@@ -423,20 +445,24 @@ export function App() {
                             });
                             setUser(res.user);
                             setTotpDisablePw('');
-                            notify('二要素認証を無効化しました');
+                            notify(tr(lang, '二要素認証を無効化しました', 'Two-factor authentication disabled'));
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
                         }}
                       >
-                        無効化
+                        {tr(lang, '無効化', 'Disable')}
                       </Button>
                     </Group>
                   </Stack>
                 ) : totpSecret ? (
                   <Stack gap="xs">
                     <Text size="xs" c="dimmed">
-                      認証アプリ（Google Authenticator / 1Password / Authy）に以下のシークレットキーまたは URI を登録し、6桁コードを入力してください。
+                      {tr(
+                        lang,
+                        '認証アプリ（Google Authenticator / 1Password / Authy）に以下のシークレットキーまたは URI を登録し、6桁コードを入力してください。',
+                        'Register the secret key or otpauth URI below in your authenticator app (Google Authenticator / 1Password / Authy) and enter the 6-digit code.'
+                      )}
                     </Text>
                     <Group gap={6}>
                       <Code className="mono-num" fw={600}>
@@ -452,7 +478,9 @@ export function App() {
                       <CopyButton value={totpUri}>
                         {({ copied, copy }) => (
                           <Button size="compact-xs" variant="default" onClick={copy}>
-                            {copied ? 'URI コピー済み' : 'otpauth URI コピー'}
+                            {copied
+                              ? tr(lang, 'URI コピー済み', 'URI Copied')
+                              : tr(lang, 'otpauth URI コピー', 'Copy otpauth URI')}
                           </Button>
                         )}
                       </CopyButton>
@@ -460,7 +488,7 @@ export function App() {
                     <Group gap="xs">
                       <TextInput
                         style={{ flex: 1 }}
-                        placeholder="6桁確認コード (例: 123456)"
+                        placeholder={tr(lang, '6桁確認コード (例: 123456)', '6-digit code (e.g. 123456)')}
                         maxLength={6}
                         value={totpVerifyCode}
                         onChange={(e) => setTotpVerifyCode(e.currentTarget.value)}
@@ -477,20 +505,24 @@ export function App() {
                             setTotpSecret('');
                             setTotpUri('');
                             setTotpVerifyCode('');
-                            notify('二要素認証を有効化しました');
+                            notify(tr(lang, '二要素認証を有効化しました', 'Two-factor authentication enabled'));
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }
                         }}
                       >
-                        有効化を確定
+                        {tr(lang, '有効化を確定', 'Confirm & Enable')}
                       </Button>
                     </Group>
                   </Stack>
                 ) : (
                   <Group justify="space-between">
                     <Text size="xs" c="dimmed">
-                      RFC 6238 標準の認証アプリによる6桁ワンタイムパスワード保護を追加します。
+                      {tr(
+                        lang,
+                        'RFC 6238 標準の認証アプリによる6桁ワンタイムパスワード保護を追加します。',
+                        'Protect your account with RFC 6238 6-digit one-time verification codes.'
+                      )}
                     </Text>
                     <Button
                       variant="default"
@@ -507,7 +539,7 @@ export function App() {
                         }
                       }}
                     >
-                      セットアップ開始
+                      {tr(lang, 'セットアップ開始', 'Set Up 2FA')}
                     </Button>
                   </Group>
                 )}
@@ -515,7 +547,7 @@ export function App() {
 
               <Paper p="md">
                 <Text fw={600} size="sm" mb="xs">
-                  個人アクセストークン (Client API)
+                  {tr(lang, '個人アクセストークン (Client API)', 'Personal Access Token (Client API)')}
                 </Text>
                 {issuedPat && (
                   <Code block className="mono-num" mb="xs">
@@ -525,7 +557,7 @@ export function App() {
                 <Group gap="xs">
                   <TextInput
                     style={{ flex: 1 }}
-                    placeholder="Token Name (例: Local CLI)"
+                    placeholder={tr(lang, 'トークン名 (例: Local CLI)', 'Token Name (e.g. Local CLI)')}
                     value={patName}
                     onChange={(e) => setPatName(e.currentTarget.value)}
                   />
@@ -543,7 +575,7 @@ export function App() {
                       }
                     }}
                   >
-                    発行
+                    {tr(lang, '発行', 'Create Token')}
                   </Button>
                 </Group>
               </Paper>
@@ -554,6 +586,7 @@ export function App() {
 
       {showCreateModal && (
         <CreateServerModal
+          lang={lang}
           proxlane={proxlane}
           onClose={() => setShowCreateModal(false)}
           onCreated={(srv) => {
@@ -561,7 +594,7 @@ export function App() {
             refreshData();
             setSelectedServerId(srv.id);
             setPage('server-detail');
-            notify('プロビジョニングを開始しました');
+            notify(tr(lang, 'プロビジョニングを開始しました', 'Server provisioning started'));
           }}
         />
       )}

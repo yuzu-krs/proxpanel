@@ -24,7 +24,6 @@ import {
   Text,
   Textarea,
   TextInput,
-  Tooltip,
 } from '@mantine/core';
 import {
   Archive,
@@ -63,7 +62,7 @@ import {
   ServerStats,
   User,
 } from '../types';
-import { dict, formatBytes, formatDateTime, Lang } from '../i18n';
+import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
 import { StatusIndicator, TunnelStatusTag } from './DashboardAndWizard';
 
 export function ServerDetailView({
@@ -101,7 +100,9 @@ export function ServerDetailView({
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupName, setBackupName] = useState('');
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [schedName, setSchedName] = useState('毎日バックアップ');
+  const [schedName, setSchedName] = useState(() =>
+    lang === 'ja' ? '毎日バックアップ' : 'Daily Backup'
+  );
   const [schedCron, setSchedCron] = useState('0 4 * * *');
   const [schedOnlineOnly, setSchedOnlineOnly] = useState(false);
   const [schedTaskType, setSchedTaskType] = useState<'backup' | 'command' | 'power'>('backup');
@@ -213,7 +214,7 @@ export function ServerDetailView({
     return (
       <Paper p="lg">
         <Text size="xs" c="dimmed">
-          Loading instance telemetry...
+          {tr(lang, 'サーバー情報を読み込んでいます...', 'Loading instance telemetry...')}
         </Text>
       </Paper>
     );
@@ -266,7 +267,7 @@ export function ServerDetailView({
       });
       setSrv(updated);
       onGlobalRefresh();
-      notify('Proxlane 公開設定を更新しました');
+      notify(tr(lang, 'Proxlane 公開設定を更新しました', 'Updated Proxlane tunnel settings'));
     } catch (ex: any) {
       notify(ex.message, true);
     }
@@ -295,7 +296,7 @@ export function ServerDetailView({
         method: 'PUT',
         body: JSON.stringify({ path: editingPath, content: editingContent }),
       });
-      notify('保存しました');
+      notify(tr(lang, '保存しました', 'File saved'));
       setEditingPath(null);
       loadFiles(curDir);
     } catch (ex: any) {
@@ -326,7 +327,7 @@ export function ServerDetailView({
                 <Text fw={700} size="md">
                   {srv.name}
                 </Text>
-                <StatusIndicator status={srv.status} suspended={srv.is_suspended} />
+                <StatusIndicator status={srv.status} suspended={srv.is_suspended} lang={lang} />
               </Group>
               <Text size="xs" c="dimmed" className="mono-num">
                 {srv.template_slug} · {srv.docker_image} · ID:{srv.id.slice(-8)}
@@ -383,7 +384,8 @@ export function ServerDetailView({
                 {primaryPort.tunnel_enabled ? (
                   <>
                     <Code className="mono-num" fw={600}>
-                      {primaryPort.public_address || 'allocating on boot...'}
+                      {primaryPort.public_address ||
+                        tr(lang, '起動時に割当...', 'allocating on boot...')}
                     </Code>
                     {primaryPort.public_address && (
                       <CopyButton value={primaryPort.public_address} timeout={1500}>
@@ -394,12 +396,12 @@ export function ServerDetailView({
                             leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
                             onClick={copy}
                           >
-                            {copied ? t.copied : 'COPY'}
+                            {copied ? t.copied : t.copy}
                           </Button>
                         )}
                       </CopyButton>
                     )}
-                    <TunnelStatusTag status={primaryPort.tunnel_status} />
+                    <TunnelStatusTag status={primaryPort.tunnel_status} lang={lang} />
                     {primaryPort.last_error_message && (
                       <Text size="xs" c="red">
                         {primaryPort.last_error_message}
@@ -408,7 +410,7 @@ export function ServerDetailView({
                   </>
                 ) : (
                   <Badge color="gray" variant="outline">
-                    TUNNEL DISABLED
+                    {tr(lang, '公開無効', 'TUNNEL DISABLED')}
                   </Badge>
                 )}
               </Group>
@@ -470,7 +472,11 @@ export function ServerDetailView({
                 >
                   {logs.length === 0 ? (
                     <Text size="xs" c="dimmed" ff="monospace">
-                      Waiting for container stdout stream...
+                      {tr(
+                        lang,
+                        'コンソール出力を待機しています...',
+                        'Waiting for container stdout stream...'
+                      )}
                     </Text>
                   ) : (
                     logs.map((line, i) => (
@@ -488,8 +494,12 @@ export function ServerDetailView({
                       style={{ flex: 1 }}
                       placeholder={
                         srv.status === 'running'
-                          ? '> Type server command (list, say, whitelist, stop...)'
-                          : 'Instance offline'
+                          ? tr(
+                              lang,
+                              '> コマンドを入力 (list, say, whitelist, stop...)',
+                              '> Type server command (list, say, whitelist, stop...)'
+                            )
+                          : tr(lang, 'サーバー停止中', 'Instance offline')
                       }
                       disabled={srv.status !== 'running'}
                       value={cmdInput}
@@ -504,7 +514,7 @@ export function ServerDetailView({
                       }}
                     />
                     <Button type="submit" disabled={srv.status !== 'running'}>
-                      SEND
+                      {tr(lang, '送信', 'SEND')}
                     </Button>
                   </Group>
                 </form>
@@ -517,13 +527,13 @@ export function ServerDetailView({
                   <Group justify="space-between" wrap="nowrap">
                     <Box>
                       <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                        CPU LOAD
+                        {tr(lang, 'CPU 使用率', 'CPU LOAD')}
                       </Text>
                       <Text className="mono-num" fw={700} size="lg" mt={2}>
                         {cpuVal.toFixed(1)}%
                       </Text>
                       <Text size="xs" c="dimmed" className="mono-num">
-                        LIMIT: {srv.cpu_limit_percent}%
+                        {tr(lang, '上限', 'LIMIT')}: {srv.cpu_limit_percent}%
                       </Text>
                     </Box>
                     <RingProgress
@@ -543,13 +553,13 @@ export function ServerDetailView({
                   <Group justify="space-between" wrap="nowrap">
                     <Box>
                       <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                        MEMORY
+                        {tr(lang, 'メモリ使用量', 'MEMORY')}
                       </Text>
                       <Text className="mono-num" fw={700} size="lg" mt={2}>
                         {formatBytes(memBytes)}
                       </Text>
                       <Text size="xs" c="dimmed" className="mono-num">
-                        LIMIT: {srv.memory_limit_mb} MB
+                        {tr(lang, '上限', 'LIMIT')}: {srv.memory_limit_mb} MB
                       </Text>
                     </Box>
                     <RingProgress
@@ -568,7 +578,7 @@ export function ServerDetailView({
                 <Paper p="sm">
                   <Group justify="space-between" mb={4}>
                     <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                      VOLUME STORAGE
+                      {tr(lang, 'ディスク使用量', 'VOLUME STORAGE')}
                     </Text>
                     <Text size="xs" className="mono-num" fw={600}>
                       {formatBytes(diskBytes)} / {srv.disk_limit_mb} MB
@@ -579,14 +589,17 @@ export function ServerDetailView({
 
                 <Paper p="sm">
                   <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                    NETWORK I/O & UPTIME
+                    {tr(lang, '通信量・稼働時間', 'NETWORK I/O & UPTIME')}
                   </Text>
                   <Text className="mono-num" size="sm" fw={600} mt={4}>
                     RX {formatBytes(stats?.net_rx_bytes || 0)} · TX{' '}
                     {formatBytes(stats?.net_tx_bytes || 0)}
                   </Text>
                   <Text size="xs" c="dimmed" className="mono-num" mt={2}>
-                    UPTIME: {stats?.uptime_seconds ? `${stats.uptime_seconds}s` : 'OFFLINE'}
+                    {tr(lang, '稼働時間', 'UPTIME')}:{' '}
+                    {stats?.uptime_seconds
+                      ? `${stats.uptime_seconds}s`
+                      : tr(lang, '停止中', 'OFFLINE')}
                   </Text>
                 </Paper>
               </Stack>
@@ -620,20 +633,24 @@ export function ServerDetailView({
                   variant="default"
                   leftSection={<FilePlus size={13} />}
                   onClick={() => {
-                    const fname = window.prompt('新規ファイル名 (例: ops.json)');
+                    const fname = window.prompt(
+                      tr(lang, '新規ファイル名 (例: ops.json)', 'New file name (e.g. ops.json)')
+                    );
                     if (!fname) return;
                     const p = curDir === '/' ? `/${fname}` : `${curDir}/${fname}`;
                     setEditingPath(p);
                     setEditingContent('');
                   }}
                 >
-                  新規ファイル
+                  {tr(lang, '新規ファイル', 'New File')}
                 </Button>
                 <Button
                   variant="default"
                   leftSection={<FolderPlus size={13} />}
                   onClick={async () => {
-                    const dname = window.prompt('新規ディレクトリ名');
+                    const dname = window.prompt(
+                      tr(lang, '新規ディレクトリ名', 'New directory name')
+                    );
                     if (!dname) return;
                     const p = curDir === '/' ? `/${dname}` : `${curDir}/${dname}`;
                     await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
@@ -643,7 +660,7 @@ export function ServerDetailView({
                     loadFiles(curDir);
                   }}
                 >
-                  新規フォルダ
+                  {tr(lang, '新規フォルダ', 'New Folder')}
                 </Button>
                 <FileButton
                   onChange={async (file) => {
@@ -656,7 +673,7 @@ export function ServerDetailView({
                         { method: 'POST', body: fd }
                       );
                       loadFiles(curDir);
-                      notify('アップロード完了');
+                      notify(tr(lang, 'アップロード完了', 'Upload complete'));
                     } catch (ex: any) {
                       notify(ex.message, true);
                     }
@@ -664,7 +681,7 @@ export function ServerDetailView({
                 >
                   {(props) => (
                     <Button {...props} leftSection={<Upload size={13} />}>
-                      アップロード
+                      {tr(lang, 'アップロード', 'Upload')}
                     </Button>
                   )}
                 </FileButton>
@@ -674,12 +691,12 @@ export function ServerDetailView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w={70}>TYPE</Table.Th>
-                  <Table.Th>NAME</Table.Th>
-                  <Table.Th w={110}>SIZE</Table.Th>
-                  <Table.Th w={180}>MODIFIED</Table.Th>
+                  <Table.Th w={75}>{tr(lang, '種別', 'TYPE')}</Table.Th>
+                  <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+                  <Table.Th w={110}>{tr(lang, 'サイズ', 'SIZE')}</Table.Th>
+                  <Table.Th w={180}>{tr(lang, '更新日時', 'MODIFIED')}</Table.Th>
                   <Table.Th ta="right" w={120}>
-                    ACTIONS
+                    {tr(lang, '操作', 'ACTIONS')}
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -724,7 +741,7 @@ export function ServerDetailView({
                     </Table.Td>
                     <Table.Td>
                       <Text size="xs" className="mono-num" c="dimmed">
-                        {formatDateTime(ent.mod_time)}
+                        {formatDateTime(ent.mod_time, lang)}
                       </Text>
                     </Table.Td>
                     <Table.Td ta="right">
@@ -743,10 +760,10 @@ export function ServerDetailView({
                                   }),
                                 });
                                 loadFiles(curDir);
-                                notify('展開しました');
+                                notify(tr(lang, '展開しました', 'Archive extracted'));
                               }}
                             >
-                              展開
+                              {tr(lang, '展開', 'Extract')}
                             </Button>
                           )}
                         {!ent.is_dir && (
@@ -763,7 +780,16 @@ export function ServerDetailView({
                           color="red"
                           variant="subtle"
                           onClick={async () => {
-                            if (!window.confirm(`${ent.name} を削除しますか？`)) return;
+                            if (
+                              !window.confirm(
+                                tr(
+                                  lang,
+                                  `${ent.name} を削除しますか？`,
+                                  `Delete ${ent.name}?`
+                                )
+                              )
+                            )
+                              return;
                             await apiFetch(`/api/v1/servers/${srv.id}/files/mutate`, {
                               method: 'POST',
                               body: JSON.stringify({ op: 'delete', path: ent.path }),
@@ -802,9 +828,9 @@ export function ServerDetailView({
             />
             <Group justify="flex-end" mt="sm">
               <Button variant="default" onClick={() => setEditingPath(null)}>
-                キャンセル
+                {tr(lang, 'キャンセル', 'Cancel')}
               </Button>
-              <Button onClick={saveEditor}>保存する</Button>
+              <Button onClick={saveEditor}>{tr(lang, '保存する', 'Save')}</Button>
             </Group>
           </Modal>
         </Tabs.Panel>
@@ -814,12 +840,15 @@ export function ServerDetailView({
           <Paper p="sm">
             <Group justify="space-between" mb="sm">
               <Text size="xs" c="dimmed">
-                世代ローテーション上限: <span className="mono-num">{srv.max_backups}</span>{' '}
-                世代（保護ロック済みを除く）
+                {tr(
+                  lang,
+                  `世代ローテーション上限: ${srv.max_backups} 世代（保護ロック済みを除く）`,
+                  `Max backup retention: ${srv.max_backups} snapshots (excluding locked)`
+                )}
               </Text>
               <Group gap="xs">
                 <TextInput
-                  placeholder="バックアップ名 (任意)"
+                  placeholder={tr(lang, 'バックアップ名 (任意)', 'Backup name (optional)')}
                   value={backupName}
                   onChange={(e) => setBackupName(e.currentTarget.value)}
                 />
@@ -832,13 +861,13 @@ export function ServerDetailView({
                       });
                       setBackupName('');
                       loadBackups();
-                      notify('バックアップを作成しました');
+                      notify(tr(lang, 'バックアップを作成しました', 'Backup created'));
                     } catch (ex: any) {
                       notify(ex.message, true);
                     }
                   }}
                 >
-                  スナップショット作成
+                  {tr(lang, 'スナップショット作成', 'Create Backup')}
                 </Button>
               </Group>
             </Group>
@@ -846,12 +875,12 @@ export function ServerDetailView({
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>NAME</Table.Th>
-                  <Table.Th w={110}>SIZE</Table.Th>
+                  <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+                  <Table.Th w={110}>{tr(lang, 'サイズ', 'SIZE')}</Table.Th>
                   <Table.Th w={160}>SHA-256</Table.Th>
-                  <Table.Th w={180}>CREATED</Table.Th>
+                  <Table.Th w={180}>{tr(lang, '作成日時', 'CREATED')}</Table.Th>
                   <Table.Th ta="right" w={190}>
-                    ACTIONS
+                    {tr(lang, '操作', 'ACTIONS')}
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -860,7 +889,7 @@ export function ServerDetailView({
                   <Table.Tr>
                     <Table.Td colSpan={5} ta="center">
                       <Text size="xs" c="dimmed" py="sm">
-                        バックアップがありません
+                        {tr(lang, 'バックアップがありません', 'No backups created yet')}
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -874,7 +903,7 @@ export function ServerDetailView({
                           </Text>
                           {bk.is_locked && (
                             <Badge size="xs" color="yellow" variant="outline">
-                              LOCKED
+                              {tr(lang, '保護中', 'LOCKED')}
                             </Badge>
                           )}
                         </Group>
@@ -889,7 +918,7 @@ export function ServerDetailView({
                       </Table.Td>
                       <Table.Td>
                         <Text size="xs" className="mono-num" c="dimmed">
-                          {formatDateTime(bk.created_at)}
+                          {formatDateTime(bk.created_at, lang)}
                         </Text>
                       </Table.Td>
                       <Table.Td ta="right">
@@ -911,19 +940,28 @@ export function ServerDetailView({
                             color="yellow"
                             variant="light"
                             onClick={async () => {
-                              if (!window.confirm('このバックアップで復元しますか？')) return;
+                              if (
+                                !window.confirm(
+                                  tr(
+                                    lang,
+                                    'このバックアップで復元しますか？',
+                                    'Restore server files from this backup?'
+                                  )
+                                )
+                              )
+                                return;
                               try {
                                 await apiFetch(
                                   `/api/v1/servers/${srv.id}/backups/${bk.id}/restore`,
                                   { method: 'POST' }
                                 );
-                                notify('復元しました');
+                                notify(tr(lang, '復元しました', 'Backup restored'));
                               } catch (ex: any) {
                                 notify(ex.message, true);
                               }
                             }}
                           >
-                            復元
+                            {tr(lang, '復元', 'Restore')}
                           </Button>
                           <ActionIcon
                             size="sm"
@@ -959,14 +997,14 @@ export function ServerDetailView({
               <Table>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>PORT NAME</Table.Th>
-                    <Table.Th w={110}>CONTAINER</Table.Th>
-                    <Table.Th>PUBLIC ADDRESS</Table.Th>
-                    <Table.Th w={135}>MODE</Table.Th>
-                    <Table.Th w={200}>RESERVED ENDPOINT</Table.Th>
-                    <Table.Th w={140}>EXPIRY (期限)</Table.Th>
+                    <Table.Th>{tr(lang, 'ポート名', 'PORT NAME')}</Table.Th>
+                    <Table.Th w={110}>{tr(lang, '内部ポート', 'CONTAINER')}</Table.Th>
+                    <Table.Th>{tr(lang, '公開アドレス', 'PUBLIC ADDRESS')}</Table.Th>
+                    <Table.Th w={145}>{tr(lang, '割当モード', 'MODE')}</Table.Th>
+                    <Table.Th w={200}>{tr(lang, '固定エンドポイント', 'RESERVED ENDPOINT')}</Table.Th>
+                    <Table.Th w={140}>{tr(lang, '公開期限', 'EXPIRY')}</Table.Th>
                     <Table.Th ta="right" w={90}>
-                      PUBLISH
+                      {tr(lang, '公開', 'PUBLISH')}
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -994,7 +1032,7 @@ export function ServerDetailView({
                             <Text size="xs" className="mono-num">
                               {p.public_address || '-'}
                             </Text>
-                            <TunnelStatusTag status={p.tunnel_status} />
+                            <TunnelStatusTag status={p.tunnel_status} lang={lang} />
                           </Group>
                         </Table.Td>
                         <Table.Td>
@@ -1011,15 +1049,15 @@ export function ServerDetailView({
                               )
                             }
                             data={[
-                              { value: 'dynamic', label: 'Dynamic' },
-                              { value: 'reserved', label: 'Reserved' },
+                              { value: 'dynamic', label: tr(lang, '動的ポート', 'Dynamic') },
+                              { value: 'reserved', label: tr(lang, '予約固定枠', 'Reserved') },
                             ]}
                           />
                         </Table.Td>
                         <Table.Td>
                           {p.assignment_mode === 'reserved' ? (
                             <Select
-                              placeholder="自動割当"
+                              placeholder={tr(lang, '自動割当', 'Auto-select')}
                               value={p.reserved_endpoint_id || ''}
                               onChange={(v) =>
                                 updatePortTunnel(
@@ -1037,7 +1075,7 @@ export function ServerDetailView({
                             />
                           ) : (
                             <Text size="xs" c="dimmed">
-                              Random Ephemeral
+                              {tr(lang, '起動ごとに自動割当', 'Random Ephemeral')}
                             </Text>
                           )}
                         </Table.Td>
@@ -1054,12 +1092,12 @@ export function ServerDetailView({
                               )
                             }
                             data={[
-                              { value: '', label: '無期限' },
-                              { value: '1h', label: '1時間 (1h)' },
-                              { value: '3h', label: '3時間 (3h)' },
-                              { value: '6h', label: '6時間 (6h)' },
-                              { value: '24h', label: '24時間 (24h)' },
-                              { value: '7d', label: '7日間 (7d)' },
+                              { value: '', label: tr(lang, '無期限', 'Unlimited') },
+                              { value: '1h', label: tr(lang, '1時間 (1h)', '1 hour (1h)') },
+                              { value: '3h', label: tr(lang, '3時間 (3h)', '3 hours (3h)') },
+                              { value: '6h', label: tr(lang, '6時間 (6h)', '6 hours (6h)') },
+                              { value: '24h', label: tr(lang, '24時間 (24h)', '24 hours (24h)') },
+                              { value: '7d', label: tr(lang, '7日間 (7d)', '7 days (7d)') },
                             ]}
                           />
                         </Table.Td>
@@ -1103,7 +1141,7 @@ export function ServerDetailView({
                   );
                   setMembers(res.data);
                   setInviteIdent('');
-                  notify('サブユーザーを設定しました');
+                  notify(tr(lang, 'サブユーザーを設定しました', 'Sub-user updated'));
                 } catch (ex: any) {
                   notify(ex.message, true);
                 }
@@ -1113,7 +1151,11 @@ export function ServerDetailView({
                 <TextInput
                   style={{ flex: 1 }}
                   required
-                  placeholder="ユーザー名 または メールアドレス"
+                  placeholder={tr(
+                    lang,
+                    'ユーザー名 または メールアドレス',
+                    'Username or email address'
+                  )}
                   value={inviteIdent}
                   onChange={(e) => setInviteIdent(e.currentTarget.value)}
                 />
@@ -1122,23 +1164,32 @@ export function ServerDetailView({
                   value={inviteRole}
                   onChange={(v) => v && setInviteRole(v)}
                   data={[
-                    { value: 'operator', label: 'Operator (操作・公開)' },
-                    { value: 'developer', label: 'Developer (開発・ファイル)' },
-                    { value: 'viewer', label: 'Viewer (閲覧のみ)' },
+                    {
+                      value: 'operator',
+                      label: tr(lang, 'Operator (操作・公開)', 'Operator (Power & Tunnel)'),
+                    },
+                    {
+                      value: 'developer',
+                      label: tr(lang, 'Developer (開発・ファイル)', 'Developer (Files & Config)'),
+                    },
+                    {
+                      value: 'viewer',
+                      label: tr(lang, 'Viewer (閲覧のみ)', 'Viewer (Read-only)'),
+                    },
                   ]}
                 />
-                <Button type="submit">招待 / 更新</Button>
+                <Button type="submit">{tr(lang, '招待 / 更新', 'Invite / Update')}</Button>
               </Group>
             </form>
 
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>USER</Table.Th>
-                  <Table.Th>EMAIL</Table.Th>
-                  <Table.Th w={140}>ROLE</Table.Th>
+                  <Table.Th>{tr(lang, 'ユーザー', 'USER')}</Table.Th>
+                  <Table.Th>{tr(lang, 'メールアドレス', 'EMAIL')}</Table.Th>
+                  <Table.Th w={140}>{tr(lang, '権限', 'ROLE')}</Table.Th>
                   <Table.Th ta="right" w={80}>
-                    REMOVE
+                    {tr(lang, '解除', 'REMOVE')}
                   </Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -1147,7 +1198,7 @@ export function ServerDetailView({
                   <Table.Tr>
                     <Table.Td colSpan={4} ta="center">
                       <Text size="xs" c="dimmed" py="sm">
-                        サブユーザーは登録されていません
+                        {tr(lang, 'サブユーザーは登録されていません', 'No sub-users assigned')}
                       </Text>
                     </Table.Td>
                   </Table.Tr>
@@ -1198,46 +1249,46 @@ export function ServerDetailView({
             <Paper p="md">
               <Group justify="space-between" mb="xs">
                 <Text fw={600} size="sm">
-                  定期スケジュール登録 (Cron)
+                  {tr(lang, '定期スケジュール登録 (Cron)', 'Create Cron Schedule')}
                 </Text>
                 <Group gap={6}>
                   <Button
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('毎日AM4:00バックアップ');
+                      setSchedName(tr(lang, '毎日AM4:00バックアップ', 'Daily 04:00 Backup'));
                       setSchedCron('0 4 * * *');
                       setSchedTaskType('backup');
                       setSchedTaskArg('Daily Auto Backup');
                     }}
                   >
-                    毎日バックアップ
+                    {tr(lang, '毎日バックアップ', 'Daily Backup')}
                   </Button>
                   <Button
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('1時間ごとワールド保存');
+                      setSchedName(tr(lang, '1時間ごとワールド保存', 'Hourly save-all'));
                       setSchedCron('0 * * * *');
                       setSchedTaskType('command');
                       setSchedTaskArg('save-all');
                       setSchedOnlineOnly(true);
                     }}
                   >
-                    毎時 save-all
+                    {tr(lang, '毎時 save-all', 'Hourly save-all')}
                   </Button>
                   <Button
                     size="compact-xs"
                     variant="default"
                     onClick={() => {
-                      setSchedName('毎日AM5:00定期再起動');
+                      setSchedName(tr(lang, '毎日AM5:00定期再起動', 'Daily 05:00 Restart'));
                       setSchedCron('0 5 * * *');
                       setSchedTaskType('power');
                       setSchedTaskArg('restart');
                       setSchedOnlineOnly(true);
                     }}
                   >
-                    毎日再起動
+                    {tr(lang, '毎日再起動', 'Daily Restart')}
                   </Button>
                 </Group>
               </Group>
@@ -1269,7 +1320,7 @@ export function ServerDetailView({
                       }),
                     });
                     loadSchedules();
-                    notify('スケジュールを登録しました');
+                    notify(tr(lang, 'スケジュールを登録しました', 'Schedule created'));
                   } catch (ex: any) {
                     notify(ex.message, true);
                   }
@@ -1277,13 +1328,13 @@ export function ServerDetailView({
               >
                 <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
                   <TextInput
-                    label="スケジュール名"
+                    label={tr(lang, 'スケジュール名', 'Schedule Name')}
                     required
                     value={schedName}
                     onChange={(e) => setSchedName(e.currentTarget.value)}
                   />
                   <TextInput
-                    label="Cron 式 (UTC)"
+                    label={tr(lang, 'Cron 式 (UTC)', 'Cron Expression (UTC)')}
                     required
                     placeholder="0 4 * * *"
                     value={schedCron}
@@ -1291,7 +1342,7 @@ export function ServerDetailView({
                     styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
                   />
                   <Select
-                    label="アクション種別"
+                    label={tr(lang, 'アクション種別', 'Action Type')}
                     value={schedTaskType}
                     onChange={(v) => {
                       if (!v) return;
@@ -1302,18 +1353,28 @@ export function ServerDetailView({
                       );
                     }}
                     data={[
-                      { value: 'backup', label: 'バックアップ作成' },
-                      { value: 'command', label: 'コンソールコマンド送信' },
-                      { value: 'power', label: '電源操作 (restart / stop / start)' },
+                      { value: 'backup', label: tr(lang, 'バックアップ作成', 'Create Backup') },
+                      {
+                        value: 'command',
+                        label: tr(lang, 'コンソールコマンド送信', 'Send Console Command'),
+                      },
+                      {
+                        value: 'power',
+                        label: tr(
+                          lang,
+                          '電源操作 (restart / stop / start)',
+                          'Power Action (restart / stop / start)'
+                        ),
+                      },
                     ]}
                   />
                   <TextInput
                     label={
                       schedTaskType === 'command'
-                        ? '実行コマンド'
+                        ? tr(lang, '実行コマンド', 'Command')
                         : schedTaskType === 'power'
-                          ? '電源アクション'
-                          : 'バックアップ名'
+                          ? tr(lang, '電源アクション', 'Power Action')
+                          : tr(lang, 'バックアップ名', 'Backup Name')
                     }
                     value={schedTaskArg}
                     onChange={(e) => setSchedTaskArg(e.currentTarget.value)}
@@ -1323,12 +1384,16 @@ export function ServerDetailView({
                 <Group justify="space-between" mt="sm">
                   <Switch
                     size="xs"
-                    label="サーバー稼働中 (running) のみ実行"
+                    label={tr(
+                      lang,
+                      'サーバー稼働中 (running) のみ実行',
+                      'Run only when server is online'
+                    )}
                     checked={schedOnlineOnly}
                     onChange={(e) => setSchedOnlineOnly(e.currentTarget.checked)}
                   />
                   <Button type="submit" leftSection={<Plus size={13} />}>
-                    スケジュール追加
+                    {tr(lang, 'スケジュール追加', 'Add Schedule')}
                   </Button>
                 </Group>
               </form>
@@ -1338,12 +1403,12 @@ export function ServerDetailView({
               <Table>
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>SCHEDULE</Table.Th>
+                    <Table.Th>{tr(lang, 'スケジュール名', 'SCHEDULE')}</Table.Th>
                     <Table.Th w={130}>CRON</Table.Th>
-                    <Table.Th>ACTION</Table.Th>
-                    <Table.Th w={175}>NEXT RUN</Table.Th>
+                    <Table.Th>{tr(lang, 'アクション', 'ACTION')}</Table.Th>
+                    <Table.Th w={175}>{tr(lang, '次回実行日時', 'NEXT RUN')}</Table.Th>
                     <Table.Th ta="right" w={150}>
-                      CONTROLS
+                      {tr(lang, '操作', 'CONTROLS')}
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -1352,7 +1417,11 @@ export function ServerDetailView({
                     <Table.Tr>
                       <Table.Td colSpan={5} ta="center">
                         <Text size="xs" c="dimmed" py="sm">
-                          登録された定期スケジュールはありません
+                          {tr(
+                            lang,
+                            '登録された定期スケジュールはありません',
+                            'No schedules configured'
+                          )}
                         </Text>
                       </Table.Td>
                     </Table.Tr>
@@ -1368,7 +1437,7 @@ export function ServerDetailView({
                               </Text>
                               {sc.only_when_online && (
                                 <Badge size="xs" color="gray" variant="outline">
-                                  ONLINE ONLY
+                                  {tr(lang, '稼働中のみ', 'ONLINE ONLY')}
                                 </Badge>
                               )}
                             </Group>
@@ -1391,7 +1460,9 @@ export function ServerDetailView({
                           </Table.Td>
                           <Table.Td>
                             <Text size="xs" className="mono-num" c="dimmed">
-                              {sc.next_run_at ? formatDateTime(sc.next_run_at) : 'PAUSED'}
+                              {sc.next_run_at
+                                ? formatDateTime(sc.next_run_at, lang)
+                                : tr(lang, '一時停止', 'PAUSED')}
                             </Text>
                           </Table.Td>
                           <Table.Td ta="right">
@@ -1407,13 +1478,19 @@ export function ServerDetailView({
                                       { method: 'POST' }
                                     );
                                     loadSchedules();
-                                    notify('スケジュールを即時実行しました');
+                                    notify(
+                                      tr(
+                                        lang,
+                                        'スケジュールを即時実行しました',
+                                        'Schedule triggered immediately'
+                                      )
+                                    );
                                   } catch (ex: any) {
                                     notify(ex.message, true);
                                   }
                                 }}
                               >
-                                実行
+                                {tr(lang, '実行', 'Run Now')}
                               </Button>
                               <ActionIcon
                                 size="sm"
@@ -1445,24 +1522,24 @@ export function ServerDetailView({
           <Stack gap="md">
             <Paper p="md">
               <Text fw={600} size="sm" mb="sm">
-                起動パラメータ・自動復旧設定
+                {tr(lang, '起動パラメータ・自動復旧設定', 'Startup Parameters & Auto-Recovery')}
               </Text>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mb="sm">
                 <TextInput
-                  label="サーバー名"
+                  label={tr(lang, 'サーバー名', 'Server Name')}
                   value={editName}
                   onChange={(e) => setEditName(e.currentTarget.value)}
                 />
                 <Group gap="lg" align="flex-end" pb={4}>
                   <Switch
                     size="xs"
-                    label="ホスト起動時に自動起動"
+                    label={tr(lang, 'ホスト起動時に自動起動', 'Auto-start on boot')}
                     checked={editAutoStart}
                     onChange={(e) => setEditAutoStart(e.currentTarget.checked)}
                   />
                   <Switch
                     size="xs"
-                    label="クラッシュ時に自動再起動"
+                    label={tr(lang, 'クラッシュ時に自動再起動', 'Auto-restart on crash')}
                     checked={editAutoRestart}
                     onChange={(e) => setEditAutoRestart(e.currentTarget.checked)}
                   />
@@ -1498,13 +1575,13 @@ export function ServerDetailView({
                         }),
                       });
                       setSrv(updated);
-                      notify('設定を保存しました');
+                      notify(tr(lang, '設定を保存しました', 'Settings saved'));
                     } catch (ex: any) {
                       notify(ex.message, true);
                     }
                   }}
                 >
-                  設定を保存
+                  {tr(lang, '設定を保存', 'Save Settings')}
                 </Button>
               </Group>
             </Paper>
@@ -1514,10 +1591,14 @@ export function ServerDetailView({
                 <Group justify="space-between" wrap="wrap">
                   <Box>
                     <Text fw={600} size="sm" c="red">
-                      管理者ライフサイクル操作
+                      {tr(lang, '管理者ライフサイクル操作', 'Administrator Lifecycle Controls')}
                     </Text>
                     <Text size="xs" c="dimmed">
-                      Suspend 実行時はコンテナと Proxlane トンネルを即時停止し、同時接続枠を解放します。
+                      {tr(
+                        lang,
+                        '一時停止 (Suspend) 実行時はサーバーと Proxlane トンネルを即時停止し、同時接続枠を解放します。',
+                        'Suspending immediately stops the server and releases its active Proxlane tunnel slot.'
+                      )}
                     </Text>
                   </Box>
                   <Group gap="xs">
@@ -1534,10 +1615,10 @@ export function ServerDetailView({
                           );
                           setSrv(updated);
                           onGlobalRefresh();
-                          notify('サスペンドを解除しました');
+                          notify(tr(lang, '一時停止を解除しました', 'Server unsuspended'));
                         }}
                       >
-                        Unsuspend
+                        {tr(lang, '一時停止解除', 'Unsuspend')}
                       </Button>
                     ) : (
                       <Button
@@ -1553,10 +1634,10 @@ export function ServerDetailView({
                           );
                           setSrv(updated);
                           onGlobalRefresh();
-                          notify('サスペンドしました');
+                          notify(tr(lang, '一時停止しました', 'Server suspended'));
                         }}
                       >
-                        Suspend (一時停止)
+                        {tr(lang, '一時停止 (Suspend)', 'Suspend')}
                       </Button>
                     )}
 
@@ -1564,27 +1645,38 @@ export function ServerDetailView({
                       variant="default"
                       leftSection={<RefreshCw size={13} />}
                       onClick={async () => {
-                        if (!window.confirm('インストーラーを再実行しますか？')) return;
+                        if (
+                          !window.confirm(
+                            tr(lang, 'インストーラーを再実行しますか？', 'Re-run server installer?')
+                          )
+                        )
+                          return;
                         await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, { method: 'POST' });
                         loadServer();
-                        notify('再インストールを開始しました');
+                        notify(tr(lang, '再インストールを開始しました', 'Reinstall started'));
                       }}
                     >
-                      再インストール
+                      {tr(lang, '再インストール', 'Reinstall')}
                     </Button>
 
                     <Button
                       color="red"
                       onClick={async () => {
                         if (
-                          !window.confirm(`サーバー「${srv.name}」と全データを完全に削除しますか？`)
+                          !window.confirm(
+                            tr(
+                              lang,
+                              `サーバー「${srv.name}」と全データを完全に削除しますか？`,
+                              `Permanently delete server "${srv.name}" and all of its files?`
+                            )
+                          )
                         )
                           return;
                         await apiFetch(`/api/v1/servers/${srv.id}`, { method: 'DELETE' });
                         onServerDeleted();
                       }}
                     >
-                      サーバー削除
+                      {tr(lang, 'サーバー削除', 'Delete Server')}
                     </Button>
                   </Group>
                 </Group>

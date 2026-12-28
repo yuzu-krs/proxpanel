@@ -40,6 +40,7 @@ func NewRouter(svc *service.Container) http.Handler {
 
 	// 1. Client API (/api/v1)
 	r.Route("/api/v1", func(v1 chi.Router) {
+		v1.Use(http.NewCrossOriginProtection().Handler)
 		v1.Get("/setup/status", s.handleSetupStatus)
 		v1.Post("/setup/initialize", s.handleSetupInitialize)
 		v1.Post("/auth/login", s.handleLogin)
@@ -49,13 +50,16 @@ func NewRouter(svc *service.Container) http.Handler {
 
 			authed.Post("/auth/logout", s.handleLogout)
 			authed.Get("/auth/me", s.handleMe)
-			authed.Post("/auth/password", s.handleChangePassword)
-			authed.Post("/auth/totp/setup", s.handleSetupTOTP)
-			authed.Post("/auth/totp/enable", s.handleEnableTOTP)
-			authed.Post("/auth/totp/disable", s.handleDisableTOTP)
-			authed.Get("/auth/tokens", s.handleListPATs)
-			authed.Post("/auth/tokens", s.handleCreatePAT)
-			authed.Delete("/auth/tokens/{tokenID}", s.handleDeletePAT)
+			authed.Group(func(account chi.Router) {
+				account.Use(requireSession)
+				account.Post("/auth/password", s.handleChangePassword)
+				account.Post("/auth/totp/setup", s.handleSetupTOTP)
+				account.Post("/auth/totp/enable", s.handleEnableTOTP)
+				account.Post("/auth/totp/disable", s.handleDisableTOTP)
+				account.Get("/auth/tokens", s.handleListPATs)
+				account.Post("/auth/tokens", s.handleCreatePAT)
+				account.Delete("/auth/tokens/{tokenID}", s.handleDeletePAT)
+			})
 
 			authed.Get("/proxlane/overview", s.handleGetProxlaneOverview)
 			authed.Get("/templates", s.handleListTemplates)
@@ -215,6 +219,7 @@ func (s *Server) mountExternalAPIRoutes(r chi.Router) {
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
@@ -249,6 +254,16 @@ func (s *Server) requireClientAuth(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(withUserCtx(r.Context(), u, sess)))
+	})
+}
+
+func requireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(ctxKeySession) == nil {
+			writeError(w, domain.ErrForbidden("この操作にはログインセッションが必要です。"))
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

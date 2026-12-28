@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -24,9 +25,7 @@ func (s *Server) handleServerWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		InsecureSkipVerify: true, // Same-origin cookie auth already verified by requireClientAuth
-	})
+	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
@@ -63,6 +62,17 @@ func (s *Server) handleServerWebSocket(w http.ResponseWriter, r *http.Request) {
 	sub := s.svc.WSHub.Subscribe(srv.ID)
 	defer s.svc.WSHub.Unsubscribe(sub)
 
+	// A connection can outlive a session, a PAT, or an administrator role.
+	raw := s.extractClientToken(r)
+	authorize := func(perm string) error {
+		user, _, err := s.svc.AuthenticateClientToken(ctx, raw)
+		if err != nil {
+			return err
+		}
+		_, err = s.svc.AuthorizeServer(ctx, user, srv.ID, perm)
+		return err
+	}
+
 	// Reader goroutine for client commands & power actions
 	go func() {
 		defer cancel()
@@ -81,11 +91,11 @@ func (s *Server) handleServerWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			switch in.Type {
 			case "console.command":
-				if _, authErr := s.svc.AuthorizeServer(ctx, u, srv.ID, domain.PermConsoleWrite); authErr == nil {
+				if authorize(domain.PermConsoleWrite) == nil {
 					_ = s.svc.Gateway.SendCommand(ctx, srv.NodeID, srv.ID, in.Command)
 				}
 			case "power.action":
-				if _, authErr := s.svc.AuthorizeServer(ctx, u, srv.ID, domain.PermPowerManage); authErr == nil {
+				if authorize(domain.PermPowerManage) == nil {
 					_ = s.svc.PowerServer(ctx, srv.ID, in.Action)
 				}
 			}
@@ -112,7 +122,7 @@ func (s *Server) handleServerWebSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-revalTicker.C:
-			if _, err := s.svc.AuthorizeServer(ctx, u, srv.ID, domain.PermConsoleRead); err != nil {
+			if authorize(domain.PermConsoleRead) != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "permission revoked")
 				return
 			}
@@ -185,7 +195,16 @@ func (s *Server) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// ParseMultipartForm's memory limit alone does not limit temporary disk use.
+	if srv.DiskLimitMB > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, (int64(srv.DiskLimitMB)+1)<<20)
+	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, domain.NewError(http.StatusRequestEntityTooLarge, "UPLOAD_TOO_LARGE", "アップロードがサーバーのディスク上限を超えています。", nil))
+			return
+		}
 		writeError(w, domain.ErrValidation("マルチパートアップロードの解析に失敗しました。", nil))
 		return
 	}

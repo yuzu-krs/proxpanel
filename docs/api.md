@@ -64,9 +64,13 @@ Proxpanel は利用主体と信頼境界に応じて API を明確に 3 系統�
 | `POST` | `/api/v1/auth/login/2fa` | MFA Pending | TOTP コードまたはリカバリーコード検証・セッション確立 |
 | `POST` | `/api/v1/auth/logout` | Authenticated | 現在セッション破棄 |
 | `GET` | `/api/v1/auth/me` | Authenticated | ログイン中ユーザー情報・保持権限一覧取得 |
-| `POST` | `/api/v1/auth/2fa/setup` | Authenticated | TOTP シークレット・QR URI 生成 |
-| `POST` | `/api/v1/auth/2fa/enable` | Authenticated | 確認コード検証のうえ 2FA 有効化・リカバリーコード発行 |
-| `GET` / `POST` / `DELETE` | `/api/v1/auth/tokens` | Authenticated | 個人用アクセストークン（PAT）の一覧・発行・失効 |
+| `POST` | `/api/v1/auth/totp/setup` | Session | TOTP の初期登録。すでに有効な場合は再登録を拒否 |
+| `POST` | `/api/v1/auth/totp/enable` | Session | 確認コードを検証して二要素認証を有効化 |
+| `POST` | `/api/v1/auth/totp/disable` | Session | 現在のパスワードを確認して二要素認証を無効化 |
+| `POST` | `/api/v1/auth/password` | Session | `current_password` と `new_password` を指定。成功すると全セッションと個人アクセストークンが失効し、再ログインが必要 |
+| `GET` / `POST` / `DELETE` | `/api/v1/auth/tokens` | Session | 個人用アクセストークン（PAT）の一覧・発行・失効 |
+
+`Session` の操作にはログイン時のセッションが必要です。パスワード変更後は全端末で再ログインしてください。個人アクセストークンを使うスクリプトには新しいトークンを発行してください。
 
 ### 3.2 Proxlane 連携・トンネル管理
 

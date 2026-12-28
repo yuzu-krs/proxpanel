@@ -84,17 +84,20 @@ func (c *Container) AuthenticateExternalKey(ctx context.Context, rawToken, clien
 		return nil, domain.ErrUnauthorized("この API キーは有効期限切れです。")
 	}
 
-	if len(rec.AllowedIPs) > 0 && clientIP != "" {
+	if len(rec.AllowedIPs) > 0 {
 		ipObj := net.ParseIP(clientIP)
+		if ipObj == nil {
+			return nil, domain.ErrForbidden("送信元 IP を確認できません。")
+		}
 		allowed := false
 		for _, rule := range rec.AllowedIPs {
 			rule = strings.TrimSpace(rule)
 			if strings.Contains(rule, "/") {
-				if _, ipNet, pErr := net.ParseCIDR(rule); pErr == nil && ipObj != nil && ipNet.Contains(ipObj) {
+				if _, ipNet, pErr := net.ParseCIDR(rule); pErr == nil && ipNet.Contains(ipObj) {
 					allowed = true
 					break
 				}
-			} else if rule == clientIP {
+			} else if ipObj.Equal(net.ParseIP(rule)) {
 				allowed = true
 				break
 			}

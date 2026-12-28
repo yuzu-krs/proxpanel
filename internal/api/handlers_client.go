@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,18 +110,24 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
+	if ok, _ := s.loginLimit.Allow("change-password:" + u.ID); !ok {
+		writeError(w, domain.NewError(429, "RATE_LIMITED", "パスワードの変更試行回数が上限に達しました。", nil))
+		return
+	}
 	var req struct {
-		NewPassword string `json:"new_password"`
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
 		return
 	}
-	updated, err := s.svc.UpdateUser(r.Context(), u.ID, service.UpdateUserInput{Password: &req.NewPassword})
+	updated, err := s.svc.ChangePassword(r.Context(), u.ID, req.CurrentPassword, req.NewPassword)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	clearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
 }
 
@@ -547,7 +554,7 @@ func (s *Server) handleUpdatePortTunnel(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleListServerMembers(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
-	if _, err := s.svc.AuthorizeServer(r.Context(), currentUser(r), srvID, domain.PermServerView); err != nil {
+	if _, err := s.svc.AuthorizeServer(r.Context(), currentUser(r), srvID, domain.PermSubusersManage); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -592,6 +599,12 @@ func (s *Server) handleUpsertServerMember(w http.ResponseWriter, r *http.Request
 	perms := req.Permissions
 	if preset != "custom" || len(perms) == 0 {
 		perms = domain.PresetPermissions(preset)
+	}
+	for _, permission := range perms {
+		if !slices.Contains(srv.Permissions, permission) {
+			writeError(w, domain.ErrForbidden("自分が持つサーバー権限のみ付与できます。"))
+			return
+		}
 	}
 	mem := &domain.ServerMember{
 		ServerID:    srv.ID,
@@ -653,6 +666,10 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var in service.UpdateUserInput
 	if err := decodeJSON(r, &in); err != nil {
 		writeError(w, err)
+		return
+	}
+	if in.Password != nil && targetID == currentUser(r).ID {
+		writeError(w, domain.ErrForbidden("自分のパスワードはアカウント設定から変更してください。"))
 		return
 	}
 	if (in.GlobalRole != nil && *in.GlobalRole != domain.GlobalRoleAdmin) || (in.IsActive != nil && !*in.IsActive) {
@@ -896,7 +913,7 @@ func (s *Server) handleDisableTOTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
-	if _, err := s.svc.AuthorizeServer(r.Context(), currentUser(r), srvID, domain.PermServerView); err != nil {
+	if _, err := s.svc.AuthorizeServer(r.Context(), currentUser(r), srvID, domain.PermSettingsManage); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -911,7 +928,8 @@ func (s *Server) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
 	u := currentUser(r)
-	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage); err != nil {
+	srv, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -920,7 +938,7 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	sc, err := s.svc.CreateSchedule(r.Context(), srvID, in)
+	sc, err := s.svc.CreateSchedule(r.Context(), srvID, in, srv.Permissions)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -933,7 +951,8 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
 	scID := chi.URLParam(r, "scheduleID")
 	u := currentUser(r)
-	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage); err != nil {
+	srv, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermSettingsManage)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -942,7 +961,7 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	sc, err := s.svc.UpdateSchedule(r.Context(), srvID, scID, in)
+	sc, err := s.svc.UpdateSchedule(r.Context(), srvID, scID, in, srv.Permissions)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -954,11 +973,12 @@ func (s *Server) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
 	scID := chi.URLParam(r, "scheduleID")
 	u := currentUser(r)
-	if _, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermPowerManage); err != nil {
+	srv, err := s.svc.AuthorizeServer(r.Context(), u, srvID, domain.PermPowerManage)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
-	if err := s.svc.ExecuteSchedule(r.Context(), srvID, scID, true); err != nil {
+	if err := s.svc.RunSchedule(r.Context(), srvID, scID, srv.Permissions); err != nil {
 		writeError(w, err)
 		return
 	}

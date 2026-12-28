@@ -31,14 +31,6 @@ func (c *Container) IsSetupCompleted(ctx context.Context) (bool, error) {
 }
 
 func (c *Container) InitializeSetup(ctx context.Context, in SetupInitInput, ip, ua string) (*domain.User, string, string, error) {
-	done, err := c.IsSetupCompleted(ctx)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if done {
-		return nil, "", "", domain.ErrForbidden("初期セットアップは既に完了しています。")
-	}
-
 	email := strings.TrimSpace(in.Email)
 	if email == "" {
 		uClean := strings.ToLower(strings.TrimSpace(in.Username))
@@ -47,12 +39,33 @@ func (c *Container) InitializeSetup(ctx context.Context, in SetupInitInput, ip, 
 		}
 		email = uClean + "@proxpanel.local"
 	}
-	user, _, err := c.CreateUser(ctx, CreateUserInput{
-		Email:       email,
-		Username:    in.Username,
-		DisplayName: in.DisplayName,
-		Password:    in.Password,
-		GlobalRole:  domain.GlobalRoleAdmin,
+	var user *domain.User
+	var rawSessToken, csrfToken string
+	// Serialize the first-user check, administrator creation and initial session.
+	err := c.Store.WithTx(ctx, func(tx repository.Store) error {
+		setup := &Container{Store: tx}
+		done, err := setup.IsSetupCompleted(ctx)
+		if err != nil {
+			return err
+		}
+		if done {
+			return domain.ErrForbidden("初期セットアップは既に完了しています。")
+		}
+		if strings.TrimSpace(in.Password) == "" {
+			return domain.ErrValidation("管理者パスワードを入力してください。", nil)
+		}
+		user, _, err = setup.CreateUser(ctx, CreateUserInput{
+			Email:       email,
+			Username:    in.Username,
+			DisplayName: in.DisplayName,
+			Password:    in.Password,
+			GlobalRole:  domain.GlobalRoleAdmin,
+		})
+		if err != nil {
+			return err
+		}
+		rawSessToken, csrfToken, err = setup.createSessionForUser(ctx, user, ip, ua)
+		return err
 	})
 	if err != nil {
 		return nil, "", "", err
@@ -62,10 +75,6 @@ func (c *Container) InitializeSetup(ctx context.Context, in SetupInitInput, ip, 
 		_, _ = c.SetProxlaneToken(ctx, in.ProxlaneToken)
 	}
 
-	rawSessToken, csrfToken, err := c.createSessionForUser(ctx, user.ID, ip, ua)
-	if err != nil {
-		return nil, "", "", err
-	}
 	c.RecordAudit(ctx, "user", &user.ID, user.Username, nil, "setup.initialize", "user", user.ID, ip, nil)
 	return user, rawSessToken, csrfToken, nil
 }
@@ -85,17 +94,17 @@ func (c *Container) Login(ctx context.Context, identifier, password, totpCode, i
 		return nil, "", "", domain.ErrUnauthorized("メールアドレス/ユーザー名またはパスワードが正しくありません。")
 	}
 
-	if u.TOTPEnabled && u.TOTPSecretEnc != "" {
+	if u.TOTPEnabled {
 		if strings.TrimSpace(totpCode) == "" {
 			return nil, "", "", domain.NewError(401, "TOTP_REQUIRED", "二要素認証（2FA）の6桁コードを入力してください。", nil)
 		}
 		plainSecret, decErr := c.Cipher.Decrypt(u.TOTPSecretEnc)
-		if decErr != nil || !security.VerifyTOTPCode(plainSecret, totpCode, domain.NowUTC()) {
+		if decErr != nil || plainSecret == "" || !security.VerifyTOTPCode(plainSecret, totpCode, domain.NowUTC()) {
 			return nil, "", "", domain.NewError(401, "TOTP_INVALID", "二要素認証コードが正しくありません。", nil)
 		}
 	}
 
-	rawSessToken, csrfToken, err := c.createSessionForUser(ctx, u.ID, ip, ua)
+	rawSessToken, csrfToken, err := c.createSessionForUser(ctx, u, ip, ua)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -108,6 +117,9 @@ func (c *Container) BeginTOTPSetup(ctx context.Context, userID string) (secret s
 	if err != nil {
 		return "", "", domain.ErrNotFound("ユーザー")
 	}
+	if u.TOTPEnabled {
+		return "", "", domain.ErrConflict("TOTP_ALREADY_ENABLED", "再設定するには現在の二要素認証を先に無効化してください。", nil)
+	}
 	secret, err = security.GenerateTOTPSecret()
 	if err != nil {
 		return "", "", err
@@ -117,7 +129,6 @@ func (c *Container) BeginTOTPSetup(ctx context.Context, userID string) (secret s
 		return "", "", err
 	}
 	u.TOTPSecretEnc = enc
-	u.TOTPEnabled = false
 	if err := c.Store.Users().Update(ctx, u); err != nil {
 		return "", "", err
 	}
@@ -159,7 +170,7 @@ func (c *Container) DisableTOTP(ctx context.Context, userID, password string) (*
 	return u, nil
 }
 
-func (c *Container) createSessionForUser(ctx context.Context, userID, ip, ua string) (rawToken string, csrf string, err error) {
+func (c *Container) createSessionForUser(ctx context.Context, user *domain.User, ip, ua string) (rawToken string, csrf string, err error) {
 	rawToken, _, hash, err := security.GenerateRandomToken("pxp_sess_", 32)
 	if err != nil {
 		return "", "", err
@@ -169,14 +180,26 @@ func (c *Container) createSessionForUser(ctx context.Context, userID, ip, ua str
 		return "", "", err
 	}
 	sess := &domain.Session{
-		UserID:    userID,
+		UserID:    user.ID,
 		TokenHash: hash,
 		CSRFToken: csrf,
 		IPAddress: ip,
 		UserAgent: ua,
 		ExpiresAt: domain.NowUTC().Add(7 * 24 * time.Hour),
 	}
-	if err := c.Store.Sessions().Create(ctx, sess); err != nil {
+	// Password verification happens outside the write transaction. A concurrent
+	// credential change must also invalidate a login still in progress.
+	err = c.Store.WithTx(ctx, func(tx repository.Store) error {
+		current, err := tx.Users().GetByID(ctx, user.ID)
+		if err != nil {
+			return err
+		}
+		if !current.IsActive || !current.UpdatedAt.Equal(user.UpdatedAt) {
+			return domain.ErrUnauthorized("アカウント情報が変更されました。再ログインしてください。")
+		}
+		return tx.Sessions().Create(ctx, sess)
+	})
+	if err != nil {
 		return "", "", err
 	}
 	return rawToken, csrf, nil
@@ -297,6 +320,20 @@ type UpdateUserInput struct {
 	IsActive    *bool   `json:"is_active,omitempty"`
 }
 
+func (c *Container) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (*domain.User, error) {
+	u, err := c.Store.Users().GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !u.IsActive || !security.VerifyPassword(currentPassword, u.PasswordHash) {
+		return nil, domain.ErrUnauthorized("現在のパスワードが正しくありません。")
+	}
+	if strings.TrimSpace(newPassword) == "" {
+		return nil, domain.ErrValidation("新しいパスワードを入力してください。", nil)
+	}
+	return c.updateUser(ctx, u, UpdateUserInput{Password: &newPassword})
+}
+
 func (c *Container) UpdateUser(ctx context.Context, targetUserID string, in UpdateUserInput) (*domain.User, error) {
 	u, err := c.Store.Users().GetByID(ctx, targetUserID)
 	if err != nil {
@@ -305,6 +342,10 @@ func (c *Container) UpdateUser(ctx context.Context, targetUserID string, in Upda
 		}
 		return nil, err
 	}
+	return c.updateUser(ctx, u, in)
+}
+
+func (c *Container) updateUser(ctx context.Context, u *domain.User, in UpdateUserInput) (*domain.User, error) {
 	if in.DisplayName != nil && strings.TrimSpace(*in.DisplayName) != "" {
 		u.DisplayName = strings.TrimSpace(*in.DisplayName)
 	}
@@ -313,9 +354,6 @@ func (c *Container) UpdateUser(ctx context.Context, targetUserID string, in Upda
 	}
 	if in.IsActive != nil {
 		u.IsActive = *in.IsActive
-		if !u.IsActive {
-			_ = c.Store.Sessions().DeleteByUserID(ctx, u.ID)
-		}
 	}
 	if in.Password != nil && strings.TrimSpace(*in.Password) != "" {
 		if len(*in.Password) < 8 {
@@ -398,5 +436,3 @@ func (c *Container) EnsureNotLastAdmin(ctx context.Context, targetUserID string)
 	}
 	return nil
 }
-
-var _ = repository.Store(nil)

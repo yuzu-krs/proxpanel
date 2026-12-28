@@ -3,10 +3,12 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,7 +48,7 @@ func (s *Server) withExternalScope(scope string, fn http.HandlerFunc) http.Handl
 // runIdempotent wraps POST external API handlers with 24h Idempotency-Key deduplication.
 func (s *Server) runIdempotent(w http.ResponseWriter, r *http.Request, execFn func(rawBody []byte) (int, any, error)) {
 	ak := currentExternalKey(r)
-	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBytes))
 	_ = r.Body.Close()
 	if err != nil {
 		writeError(w, domain.ErrValidation("リクエストボディの読み取りに失敗しました。", nil))
@@ -382,6 +384,10 @@ func (s *Server) handleExtDeleteServer(w http.ResponseWriter, r *http.Request) {
 // --- Internal Remote Agent Enrollment & Event RPC ---
 
 func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
+	if ok, _ := s.loginLimit.Allow("enroll:" + clientIP(r)); !ok {
+		writeError(w, domain.NewError(429, "RATE_LIMITED", "ノードの登録試行回数が上限に達しました。", nil))
+		return
+	}
 	var req struct {
 		EnrollmentToken string `json:"enrollment_token"`
 		Address         string `json:"address"`
@@ -412,9 +418,29 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentEventsPush(w http.ResponseWriter, r *http.Request) {
+	// Only a client certificate verified by the TLS listener can identify an agent.
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 {
+		writeError(w, domain.ErrUnauthorized("ノードのクライアント証明書が必要です。"))
+		return
+	}
+	peer := r.TLS.PeerCertificates[0]
+	if s.svc.CA == nil || peer.CheckSignatureFrom(s.svc.CA.Cert) != nil || !slices.Contains(peer.ExtKeyUsage, x509.ExtKeyUsageClientAuth) {
+		writeError(w, domain.ErrUnauthorized("ノード証明書を確認できません。"))
+		return
+	}
 	var ev nodegateway.AgentEvent
 	if err := decodeJSON(r, &ev); err != nil {
 		writeError(w, err)
+		return
+	}
+	node, err := s.svc.Store.Nodes().GetByID(r.Context(), ev.NodeID)
+	if err != nil || node.IsLocal || node.CertFingerprint != security.CertFingerprint(peer) {
+		writeError(w, domain.ErrForbidden("登録済みのリモートノードが必要です。"))
+		return
+	}
+	srv, err := s.svc.Store.Servers().GetByID(r.Context(), ev.ServerID)
+	if err != nil || srv.NodeID != node.ID {
+		writeError(w, domain.ErrForbidden("このサーバーはノードに割り当てられていません。"))
 		return
 	}
 	s.svc.HandleAgentEvent(ev)

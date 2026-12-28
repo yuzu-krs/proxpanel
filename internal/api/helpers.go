@@ -38,16 +38,24 @@ func clientIP(r *http.Request) string {
 	if err != nil || host == "" {
 		host = strings.TrimSpace(r.RemoteAddr)
 	}
-	// Trust X-Forwarded-For ONLY when delivered via the local loopback Proxlane relay agent
-	if parsed := net.ParseIP(host); parsed != nil && parsed.IsLoopback() {
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if net.ParseIP(first) != nil {
-				return first
+	// Only the direct loopback relay can attest to its immediate upstream peer.
+	// Earlier entries may have been supplied by the original client.
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return ""
+	}
+	if ip.IsLoopback() {
+		values := r.Header.Values("X-Forwarded-For")
+		if len(values) > 0 {
+			chain := values[len(values)-1]
+			last := strings.TrimSpace(chain[strings.LastIndexByte(chain, ',')+1:])
+			if forwarded := net.ParseIP(last); forwarded != nil {
+				return forwarded.String()
 			}
+			return ""
 		}
 	}
-	return host
+	return ip.String()
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -95,10 +103,12 @@ func writeError(w http.ResponseWriter, err error) {
 	})
 }
 
+const maxJSONBytes = 2 << 20
+
 func decodeJSON(r *http.Request, dst any) error {
 	defer r.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(r.Body, 2<<20))
-	if err := dec.Decode(dst); err != nil {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxJSONBytes))
+	if err := dec.Decode(dst); err != nil || dec.Decode(new(any)) != io.EOF {
 		return domain.ErrValidation("リクエストJSONの形式が不正です。", nil)
 	}
 	return nil
@@ -106,10 +116,11 @@ func decodeJSON(r *http.Request, dst any) error {
 
 // rateLimiter implements a lightweight in-memory fixed-window rate limiter per IP or API key.
 type rateLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	buckets map[string]*rlBucket
+	mu        sync.Mutex
+	limit     int
+	window    time.Duration
+	buckets   map[string]*rlBucket
+	nextSweep time.Time
 }
 
 type rlBucket struct {
@@ -129,6 +140,14 @@ func (rl *rateLimiter) Allow(key string) (allowed bool, remaining int) {
 	now := time.Now()
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	if !now.Before(rl.nextSweep) {
+		for k, bucket := range rl.buckets {
+			if !now.Before(bucket.resetAt) {
+				delete(rl.buckets, k)
+			}
+		}
+		rl.nextSweep = now.Add(rl.window)
+	}
 	b, ok := rl.buckets[key]
 	if !ok || now.After(b.resetAt) {
 		rl.buckets[key] = &rlBucket{count: 1, resetAt: now.Add(rl.window)}

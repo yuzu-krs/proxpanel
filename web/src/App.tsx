@@ -88,6 +88,7 @@ export function App() {
   const [proxlane, setProxlane] = useState<ProxlaneOverview | null>(null);
   const [servers, setServers] = useState<Server[]>([]);
 
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [totpSecret, setTotpSecret] = useState('');
   const [totpUri, setTotpUri] = useState('');
@@ -100,6 +101,20 @@ export function App() {
       color: isErr ? 'red' : 'teal',
       autoClose: 3200,
     });
+  };
+
+  const resetSession = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setTotpDisablePw('');
+    setTotpSecret('');
+    setTotpUri('');
+    setTotpVerifyCode('');
+    setSelectedServerId(null);
+    setServers([]);
+    setProxlane(null);
+    setPage('dashboard');
+    setUser(null);
   };
 
   const refreshData = async () => {
@@ -304,7 +319,7 @@ export function App() {
                   color: 'red',
                   onConfirm: async () => {
                     await apiFetch('/api/v1/auth/logout', { method: 'POST' });
-                    setUser(null);
+                    resetSession();
                   },
                 })
               }
@@ -379,9 +394,17 @@ export function App() {
                 <Text fw={600} size="sm" mb="xs">
                   {tr(lang, 'パスワード変更', 'Change Password')}
                 </Text>
+                <PasswordInput
+                  mb="xs"
+                  autoComplete="current-password"
+                  placeholder={tr(lang, '現在のパスワード', 'Current password')}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.currentTarget.value)}
+                />
                 <Group gap="xs">
                   <PasswordInput
                     style={{ flex: 1 }}
+                    autoComplete="new-password"
                     minLength={8}
                     placeholder={tr(
                       lang,
@@ -392,14 +415,14 @@ export function App() {
                     onChange={(e) => setNewPassword(e.currentTarget.value)}
                   />
                   <Button
-                    disabled={newPassword.length < 8}
+                    disabled={!currentPassword || newPassword.length < 8}
                     onClick={() =>
                       askConfirm({
                         title: tr(lang, 'パスワードを変更しますか？', 'Change Password?'),
                         message: tr(
                           lang,
-                          'アカウントのログインパスワードを新しい値へ更新します。',
-                          'Update your account sign-in password to the new password?'
+                          '変更するとすべての端末からログアウトし、個人アクセストークンも失効します。',
+                          'Changing your password signs you out on all devices and revokes your personal access tokens.'
                         ),
                         confirmLabel: tr(lang, '変更する', 'Update Password'),
                         color: 'yellow',
@@ -407,10 +430,13 @@ export function App() {
                           try {
                             await apiFetch('/api/v1/auth/password', {
                               method: 'POST',
-                              body: JSON.stringify({ new_password: newPassword }),
+                              body: JSON.stringify({
+                                current_password: currentPassword,
+                                new_password: newPassword,
+                              }),
                             });
-                            setNewPassword('');
-                            notify(tr(lang, 'パスワードを更新しました', 'Password updated'));
+                            resetSession();
+                            notify(tr(lang, 'パスワードを更新しました。再ログインしてください。', 'Password updated. Sign in again.'));
                           } catch (ex: any) {
                             notify(ex.message, true);
                           }

@@ -507,6 +507,9 @@ func newAdminCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("user %q not found", ident)
 			}
+			if len(newPw) < 8 || strings.TrimSpace(newPw) == "" {
+				return fmt.Errorf("new password must be at least 8 characters and cannot be blank")
+			}
 			h, err := security.HashPassword(newPw)
 			if err != nil {
 				return err

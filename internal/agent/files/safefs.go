@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -533,6 +534,49 @@ func (s *SafeFS) walkRootForTar(root *os.Root, rel, archivePrefix string, tw *ta
 	return err
 }
 
+// Archive names must be relative to the extraction directory. Check components
+// before cleaning so that a parent reference cannot disappear during a join.
+func archiveEntryPath(name string) (string, error) {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if name == "" || path.IsAbs(name) || strings.ContainsAny(name, ":\x00") || strings.Contains("/"+name+"/", "/../") {
+		return "", domain.ErrForbidden("不正なアーカイブパスを検出し拒否しました。")
+	}
+	return filepath.FromSlash(path.Clean(name)), nil
+}
+
+// Stage each entry so a failed read or quota error preserves any existing file.
+func extractFile(root *os.Root, rel string, src io.Reader, size uint64, remaining *int64) error {
+	if size > uint64(*remaining) {
+		return domain.ErrConflict("DISK_QUOTA_EXCEEDED", "アーカイブ展開サイズが上限を超過しました。", nil)
+	}
+	dir := filepath.Dir(rel)
+	if err := root.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, ".extract-"+rand.Text())
+	out, err := root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	n, err := io.Copy(out, io.LimitReader(src, int64(size)+1))
+	closeErr := out.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if n != int64(size) {
+		return domain.ErrValidation("アーカイブのファイルサイズが不正です。", nil)
+	}
+	if err := root.Rename(tmp, rel); err != nil {
+		return err
+	}
+	*remaining -= n
+	return nil
+}
+
 // Decompress safely extracts a .zip or .tar.gz archive inside SafeFS with Zip-Slip and Zip-Bomb protections.
 func (s *SafeFS) Decompress(archiveUserPath, destUserDir string, diskLimitMB int) error {
 	archRel, err := normalizeRel(archiveUserPath)
@@ -559,21 +603,24 @@ func (s *SafeFS) Decompress(archiveUserPath, destUserDir string, diskLimitMB int
 	}
 	defer root.Close()
 
-	lower := strings.ToLower(archRel)
-	if strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
-		f, err := root.Open(archRel)
-		if err != nil {
-			return domain.ErrNotFound("アーカイブ")
-		}
-		defer f.Close()
-		return s.extractTarGzToRoot(root, f, destRel, maxExtractBytes)
-	}
-
 	f, err := root.Open(archRel)
 	if err != nil {
 		return domain.ErrNotFound("アーカイブ")
 	}
 	defer f.Close()
+	if err := root.MkdirAll(destRel, 0o750); err != nil {
+		return err
+	}
+	dest, err := root.OpenRoot(destRel)
+	if err != nil {
+		return err
+	}
+	defer dest.Close()
+
+	lower := strings.ToLower(archRel)
+	if strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
+		return s.extractTarGzToRoot(dest, f, maxExtractBytes)
+	}
 	st, err := f.Stat()
 	if err != nil {
 		return err
@@ -582,53 +629,40 @@ func (s *SafeFS) Decompress(archiveUserPath, destUserDir string, diskLimitMB int
 	if err != nil {
 		return domain.ErrValidation("ZIPアーカイブの読み取りに失敗しました。", nil)
 	}
-	var extracted int64
 	for _, zf := range zr.File {
 		if zf.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		entryRel, err := normalizeRel(path.Join(toSlashRel(destRel), zf.Name))
+		entryRel, err := archiveEntryPath(zf.Name)
 		if err != nil {
-			return domain.ErrForbidden("Zip Slip 攻撃パターンを検出し展開を拒否しました。")
+			return err
 		}
 		if zf.FileInfo().IsDir() {
-			_ = s.mkdirParentsInRoot(root, entryRel+"/placeholder")
+			if err := dest.MkdirAll(entryRel, 0o750); err != nil {
+				return err
+			}
 			continue
-		}
-		if err := s.mkdirParentsInRoot(root, entryRel); err != nil {
-			return err
 		}
 		rc, err := zf.Open()
 		if err != nil {
 			return err
 		}
-		out, err := root.OpenFile(entryRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
-		if err != nil {
-			_ = rc.Close()
-			return err
-		}
-		n, copyErr := io.Copy(out, io.LimitReader(rc, maxExtractBytes-extracted+1))
-		_ = out.Close()
+		copyErr := extractFile(dest, entryRel, rc, zf.UncompressedSize64, &maxExtractBytes)
 		_ = rc.Close()
 		if copyErr != nil {
 			return copyErr
-		}
-		extracted += n
-		if extracted > maxExtractBytes {
-			return domain.ErrConflict("DISK_QUOTA_EXCEEDED", "アーカイブ展開サイズが上限を超過しました。", nil)
 		}
 	}
 	return nil
 }
 
-func (s *SafeFS) extractTarGzToRoot(root *os.Root, r io.Reader, destRel string, maxBytes int64) error {
+func (s *SafeFS) extractTarGzToRoot(root *os.Root, r io.Reader, maxBytes int64) error {
 	gzr, err := gzip.NewReader(r)
 	if err != nil {
 		return domain.ErrValidation("Gzipストリームの展開に失敗しました。", nil)
 	}
 	defer gzr.Close()
 	tr := tar.NewReader(gzr)
-	var extracted int64
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -640,32 +674,21 @@ func (s *SafeFS) extractTarGzToRoot(root *os.Root, r io.Reader, destRel string, 
 		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
 			continue
 		}
-		entryRel, err := normalizeRel(path.Join(toSlashRel(destRel), hdr.Name))
+		entryRel, err := archiveEntryPath(hdr.Name)
 		if err != nil {
-			return domain.ErrForbidden("不正なアーカイブパスを検出し拒否しました。")
+			return err
 		}
 		if hdr.Typeflag == tar.TypeDir {
-			_ = s.mkdirParentsInRoot(root, entryRel+"/placeholder")
+			if err := root.MkdirAll(entryRel, 0o750); err != nil {
+				return err
+			}
 			continue
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
-		if err := s.mkdirParentsInRoot(root, entryRel); err != nil {
+		if err := extractFile(root, entryRel, tr, uint64(hdr.Size), &maxBytes); err != nil {
 			return err
-		}
-		out, err := root.OpenFile(entryRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
-		if err != nil {
-			return err
-		}
-		n, copyErr := io.Copy(out, io.LimitReader(tr, maxBytes-extracted+1))
-		_ = out.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		extracted += n
-		if extracted > maxBytes {
-			return domain.ErrConflict("DISK_QUOTA_EXCEEDED", "展開サイズ上限を超過しました。", nil)
 		}
 	}
 	return nil
@@ -740,7 +763,7 @@ func (s *SafeFS) RestoreFromTarGz(externalArchivePath string, diskLimitMB int) e
 	if diskLimitMB > 0 {
 		maxBytes = int64(diskLimitMB) * 1024 * 1024
 	}
-	return s.extractTarGzToRoot(root, archFile, ".", maxBytes)
+	return s.extractTarGzToRoot(root, archFile, maxBytes)
 }
 
 // PatchPropertiesFile updates or creates Java .properties files (such as eula.txt and server.properties).

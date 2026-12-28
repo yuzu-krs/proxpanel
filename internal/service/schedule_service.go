@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,6 +134,26 @@ type UpsertScheduleInput struct {
 	Tasks          []UpsertScheduleTaskInput `json:"tasks"`
 }
 
+func checkSchedulePermissions(perms []string, tasks []domain.ScheduleTask) error {
+	for _, task := range tasks {
+		var required string
+		switch task.ActionType {
+		case "command":
+			required = domain.PermConsoleWrite
+		case "power":
+			required = domain.PermPowerManage
+		case "backup":
+			required = domain.PermBackupsManage
+		default:
+			return domain.ErrValidation("不正なタスクです。", nil)
+		}
+		if !slices.Contains(perms, required) {
+			return domain.ErrForbidden("タスクの実行に必要な権限がありません: " + required)
+		}
+	}
+	return nil
+}
+
 func validateScheduleTasks(in []UpsertScheduleTaskInput) ([]domain.ScheduleTask, error) {
 	if len(in) == 0 {
 		return nil, domain.ErrValidation("少なくとも1つ以上の実行タスクを追加してください。", nil)
@@ -167,7 +188,7 @@ func validateScheduleTasks(in []UpsertScheduleTaskInput) ([]domain.ScheduleTask,
 	return out, nil
 }
 
-func (c *Container) CreateSchedule(ctx context.Context, serverID string, in UpsertScheduleInput) (*domain.Schedule, error) {
+func (c *Container) CreateSchedule(ctx context.Context, serverID string, in UpsertScheduleInput, perms []string) (*domain.Schedule, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, domain.ErrValidation("スケジュール名を入力してください。", nil)
@@ -179,6 +200,9 @@ func (c *Container) CreateSchedule(ctx context.Context, serverID string, in Upse
 	}
 	tasks, err := validateScheduleTasks(in.Tasks)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkSchedulePermissions(perms, tasks); err != nil {
 		return nil, err
 	}
 
@@ -202,7 +226,7 @@ func (c *Container) CreateSchedule(ctx context.Context, serverID string, in Upse
 	return c.Store.Schedules().GetByID(ctx, sc.ID)
 }
 
-func (c *Container) UpdateSchedule(ctx context.Context, serverID, scheduleID string, in UpsertScheduleInput) (*domain.Schedule, error) {
+func (c *Container) UpdateSchedule(ctx context.Context, serverID, scheduleID string, in UpsertScheduleInput, perms []string) (*domain.Schedule, error) {
 	cur, err := c.Store.Schedules().GetByID(ctx, scheduleID)
 	if err != nil || cur.ServerID != serverID {
 		return nil, domain.ErrNotFound("スケジュール")
@@ -218,6 +242,9 @@ func (c *Container) UpdateSchedule(ctx context.Context, serverID, scheduleID str
 	}
 	tasks, err := validateScheduleTasks(in.Tasks)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkSchedulePermissions(perms, tasks); err != nil {
 		return nil, err
 	}
 
@@ -244,8 +271,12 @@ func (c *Container) DeleteSchedule(ctx context.Context, serverID, scheduleID str
 	return c.Store.Schedules().Delete(ctx, scheduleID)
 }
 
-// ExecuteSchedule runs a schedule's task chain either manually (`manual=true`) or from the Cron worker (`manual=false`).
-func (c *Container) ExecuteSchedule(ctx context.Context, serverID, scheduleID string, manual bool) error {
+// Only the background worker runs without a user's permissions.
+func (c *Container) RunSchedule(ctx context.Context, serverID, scheduleID string, perms []string) error {
+	return c.executeSchedule(ctx, serverID, scheduleID, true, perms)
+}
+
+func (c *Container) executeSchedule(ctx context.Context, serverID, scheduleID string, manual bool, perms []string) error {
 	sc, err := c.Store.Schedules().GetByID(ctx, scheduleID)
 	if err != nil || sc.ServerID != serverID {
 		return domain.ErrNotFound("スケジュール")
@@ -256,6 +287,11 @@ func (c *Container) ExecuteSchedule(ctx context.Context, serverID, scheduleID st
 	}
 	if srv.IsSuspended {
 		return domain.ErrSuspended(srv.SuspendReason)
+	}
+	if manual {
+		if err := checkSchedulePermissions(perms, sc.Tasks); err != nil {
+			return err
+		}
 	}
 	if !manual && sc.OnlyWhenOnline && srv.Status != domain.ServerStatusRunning {
 		return nil
@@ -319,7 +355,7 @@ func (c *Container) StartBackgroundWorkers(ctx context.Context) {
 					continue
 				}
 				for _, sc := range due {
-					_ = c.ExecuteSchedule(ctx, sc.ServerID, sc.ID, false)
+					_ = c.executeSchedule(ctx, sc.ServerID, sc.ID, false, nil)
 				}
 			case <-syncTicker.C:
 				cfg, err := c.Store.Proxlane().GetConfig(ctx)

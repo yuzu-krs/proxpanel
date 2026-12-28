@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yuzu-krs/proxpanel/internal/domain"
+	"github.com/yuzu-krs/proxpanel/internal/repository"
 )
 
 // --- SettingsRepository ---
@@ -147,17 +148,45 @@ func (r *userRepo) List(ctx context.Context) ([]domain.User, error) {
 func (r *userRepo) Update(ctx context.Context, u *domain.User) error {
 	u.Email = strings.ToLower(strings.TrimSpace(u.Email))
 	u.Username = strings.ToLower(strings.TrimSpace(u.Username))
-	u.UpdatedAt = domain.NowUTC()
-	_, err := r.s.writer().ExecContext(ctx, `
-		UPDATE users
-		SET email = ?, username = ?, display_name = ?, password_hash = ?, global_role = ?,
-		    totp_enabled = ?, totp_secret_enc = ?, external_id = ?, is_active = ?, updated_at = ?
-		WHERE id = ?
-	`, u.Email, u.Username, u.DisplayName, u.PasswordHash, u.GlobalRole,
-		boolToInt(u.TOTPEnabled), u.TOTPSecretEnc, strPtrToNull(u.ExternalID), boolToInt(u.IsActive),
-		formatTime(u.UpdatedAt), u.ID)
-	if isUniqueConstraintErr(err) {
-		return domain.ErrConflict("USER_ALREADY_EXISTS", "同じメールアドレス・ユーザー名・または外部IDが既に使用されています。", nil)
+	updatedAt := domain.NowUTC()
+	err := r.s.WithTx(ctx, func(tx repository.Store) error {
+		current, err := tx.Users().GetByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		// A concurrent profile or TOTP edit must never restore stale credentials.
+		if !current.UpdatedAt.Equal(u.UpdatedAt) {
+			return domain.ErrConflict("USER_CHANGED", "ユーザー情報が更新されました。再読み込みしてください。", nil)
+		}
+		if !updatedAt.After(current.UpdatedAt) {
+			updatedAt = current.UpdatedAt.Add(time.Microsecond)
+		}
+		db := tx.(*Store).writer()
+		_, err = db.ExecContext(ctx, `
+			UPDATE users
+			SET email = ?, username = ?, display_name = ?, password_hash = ?, global_role = ?,
+			    totp_enabled = ?, totp_secret_enc = ?, external_id = ?, is_active = ?, updated_at = ?
+			WHERE id = ?
+		`, u.Email, u.Username, u.DisplayName, u.PasswordHash, u.GlobalRole,
+			boolToInt(u.TOTPEnabled), u.TOTPSecretEnc, strPtrToNull(u.ExternalID), boolToInt(u.IsActive),
+			formatTime(updatedAt), u.ID)
+		if isUniqueConstraintErr(err) {
+			return domain.ErrConflict("USER_ALREADY_EXISTS", "同じメールアドレス・ユーザー名・または外部IDが既に使用されています。", nil)
+		}
+		if err != nil {
+			return err
+		}
+		// This also covers password resets made by the local admin CLI.
+		if u.PasswordHash != current.PasswordHash || !u.IsActive {
+			if err := tx.Sessions().DeleteByUserID(ctx, u.ID); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `DELETE FROM personal_access_tokens WHERE user_id = ?`, u.ID)
+		}
+		return err
+	})
+	if err == nil {
+		u.UpdatedAt = updatedAt
 	}
 	return err
 }
@@ -416,17 +445,24 @@ func (r *nodeRepo) CompleteEnrollment(ctx context.Context, tokenHash, certFinger
 		return nil, err
 	}
 	now := domain.NowUTC()
-	if n.EnrollmentExpiresAt != nil && n.EnrollmentExpiresAt.Before(now) {
+	if n.IsLocal || n.EnrollmentExpiresAt == nil || !n.EnrollmentExpiresAt.After(now) {
 		return nil, domain.ErrUnauthorized("Enrollment token expired")
 	}
-	_, err = r.s.writer().ExecContext(ctx, `
+	res, err := r.s.writer().ExecContext(ctx, `
 		UPDATE nodes
 		SET cert_fingerprint = ?, address = CASE WHEN ? != '' THEN ? ELSE address END,
 		    enrollment_token_hash = '', enrollment_expires_at = NULL, status = 'online', last_seen_at = ?
-		WHERE id = ?
-	`, certFingerprint, address, address, formatTime(now), n.ID)
+		WHERE id = ? AND enrollment_token_hash = ? AND is_local = 0
+	`, certFingerprint, address, address, formatTime(now), n.ID, tokenHash)
 	if err != nil {
 		return nil, err
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if changed != 1 {
+		return nil, domain.ErrUnauthorized("Enrollment token already consumed")
 	}
 	return r.GetByID(ctx, n.ID)
 }

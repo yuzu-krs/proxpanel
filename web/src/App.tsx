@@ -38,6 +38,15 @@ import {
 import { apiFetch } from './api';
 import { ProxlaneOverview, Server, User } from './types';
 import { dict, Lang, tr } from './i18n';
+import {
+  integrationTabLabel,
+  mainNavigation,
+  MainPage,
+  Navigation,
+  navigationHref,
+  readNavigation,
+  serverTabLabels,
+} from './navigation';
 import { LoginView, SetupWizardView } from './components/AuthViews';
 import {
   CreateServerModal,
@@ -53,16 +62,6 @@ import {
   UsersAdminView,
 } from './components/AdminViews';
 import { useConfirmDialog } from './components/ConfirmModal';
-
-type NavPage =
-  | 'dashboard'
-  | 'server-detail'
-  | 'users'
-  | 'startup'
-  | 'integrations'
-  | 'templates'
-  | 'audit'
-  | 'account';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -83,8 +82,7 @@ export function App() {
     localStorage.setItem('proxpanel_lang', next);
   };
 
-  const [page, setPage] = useState<NavPage>('dashboard');
-  const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
+  const [navigation, setNavigation] = useState(readNavigation);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showProxlaneModal, setShowProxlaneModal] = useState(false);
 
@@ -98,6 +96,52 @@ export function App() {
   const [totpUri, setTotpUri] = useState('');
   const [totpVerifyCode, setTotpVerifyCode] = useState('');
   const [totpDisablePw, setTotpDisablePw] = useState('');
+
+  const t = dict[lang];
+  const isAdmin = user?.global_role === 'admin';
+  const navItems = [
+    { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
+    { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
+    { id: 'users', label: t.users, icon: Users, adminOnly: true },
+    { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
+    { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
+    { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
+    { id: 'account', label: t.account, icon: UserCircle },
+  ] satisfies { id: MainPage; label: string; icon: typeof ServerIcon; adminOnly?: boolean }[];
+  const activeNav = navItems.find((item) => item.id === navigation.page);
+  const page = activeNav?.adminOnly && !isAdmin ? 'dashboard' : navigation.page;
+  let pageTitle: string | undefined = page === 'dashboard' ? t.dashboard : activeNav?.label;
+  if (navigation.page === 'server-detail') {
+    const name = servers.find((server) => server.id === navigation.serverId)?.name;
+    const tabLabel = t[serverTabLabels[navigation.tab]];
+    pageTitle = name ? `${tabLabel} · ${name}` : tabLabel;
+  } else if (page === 'integrations' && navigation.page === 'integrations') {
+    pageTitle = `${integrationTabLabel(navigation.tab, lang)} · ${t.integrations}`;
+  }
+  if (booting) pageTitle = undefined;
+  else if (!setupCompleted) pageTitle = tr(lang, '初期セットアップ', 'Setup');
+  else if (!user) pageTitle = tr(lang, 'ログイン', 'Sign In');
+
+  useEffect(() => {
+    document.title = pageTitle ? `${pageTitle} | Proxpanel` : 'Proxpanel';
+    document.documentElement.lang = lang;
+  }, [pageTitle, lang]);
+
+  useEffect(() => {
+    const syncNavigation = () => setNavigation(readNavigation());
+    window.addEventListener('hashchange', syncNavigation);
+    return () => window.removeEventListener('hashchange', syncNavigation);
+  }, []);
+
+  const navigate = (next: Navigation) => {
+    window.location.hash = navigationHref(next);
+  };
+
+  const replaceWithDashboard = () => {
+    const dashboard = mainNavigation('dashboard');
+    window.history.replaceState(null, '', navigationHref(dashboard));
+    setNavigation(dashboard);
+  };
 
   const notify = (msg: string, isErr?: boolean) => {
     notifications.show({
@@ -114,10 +158,9 @@ export function App() {
     setTotpSecret('');
     setTotpUri('');
     setTotpVerifyCode('');
-    setSelectedServerId(null);
     setServers([]);
     setProxlane(null);
-    setPage('dashboard');
+    replaceWithDashboard();
     setUser(null);
   };
 
@@ -190,19 +233,6 @@ export function App() {
     return <LoginView lang={lang} onToggleLang={toggleLang} onSuccess={(u) => setUser(u)} />;
   }
 
-  const t = dict[lang];
-  const isAdmin = user.global_role === 'admin';
-
-  const navItems: { id: NavPage; label: string; icon: any; adminOnly?: boolean }[] = [
-    { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
-    { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
-    { id: 'users', label: t.users, icon: Users, adminOnly: true },
-    { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
-    { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
-    { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
-    { id: 'account', label: t.account, icon: UserCircle },
-  ];
-
   return (
     <AppShell
       header={{ height: 48 }}
@@ -212,12 +242,19 @@ export function App() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
           <Group gap="xs">
-            <Burger opened={mobileOpened} onClick={toggleMobile} hiddenFrom="sm" size="sm" />
+            <Burger
+              opened={mobileOpened}
+              onClick={toggleMobile}
+              hiddenFrom="sm"
+              size="sm"
+              aria-label={tr(lang, 'メニュー', 'Menu')}
+              aria-expanded={mobileOpened}
+            />
             <Group
               gap={8}
               style={{ cursor: 'pointer' }}
               onClick={() => {
-                setPage('dashboard');
+                navigate(mainNavigation('dashboard'));
                 closeMobile();
               }}
             >
@@ -277,13 +314,12 @@ export function App() {
                 return (
                   <NavLink
                     key={item.id}
+                    href={navigationHref(mainNavigation(item.id))}
                     active={active}
+                    aria-current={active ? 'page' : undefined}
                     label={item.label}
                     leftSection={<Icon size={15} />}
-                    onClick={() => {
-                      setPage(item.id);
-                      closeMobile();
-                    }}
+                    onClick={closeMobile}
                     styles={{
                       root: { borderRadius: 3, padding: '7px 10px' },
                       label: { fontSize: 12.5, fontWeight: active ? 600 : 500 },
@@ -344,10 +380,7 @@ export function App() {
               user={user}
               proxlane={proxlane}
               servers={servers}
-              onSelectServer={(id) => {
-                setSelectedServerId(id);
-                setPage('server-detail');
-              }}
+              onSelectServer={(serverId) => navigate({ page: 'server-detail', serverId, tab: 'console' })}
               onOpenCreate={() => setShowCreateModal(true)}
               onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               onRefresh={refreshData}
@@ -355,17 +388,18 @@ export function App() {
             />
           )}
 
-          {page === 'server-detail' && selectedServerId && (
+          {navigation.page === 'server-detail' && (
             <ServerDetailView
               lang={lang}
               user={user}
-              serverId={selectedServerId}
-              key={selectedServerId}
+              serverId={navigation.serverId}
+              key={navigation.serverId}
+              tab={navigation.tab}
+              onTabChange={(tab) => navigate({ ...navigation, tab })}
               proxlane={proxlane}
-              onBack={() => setPage('dashboard')}
+              onBack={() => navigate(mainNavigation('dashboard'))}
               onServerDeleted={() => {
-                setSelectedServerId(null);
-                setPage('dashboard');
+                replaceWithDashboard();
                 refreshData();
                 notify(tr(lang, 'サーバーを削除しました', 'Server deleted'));
               }}
@@ -393,10 +427,12 @@ export function App() {
             <UsersAdminView currentUser={user} lang={lang} notify={notify} />
           )}
 
-          {page === 'integrations' && isAdmin && (
+          {navigation.page === 'integrations' && isAdmin && (
             <IntegrationsAdminView
               lang={lang}
               proxlane={proxlane}
+              tab={navigation.tab}
+              onTabChange={(tab) => navigate({ ...navigation, tab })}
               onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               notify={notify}
             />
@@ -662,8 +698,7 @@ export function App() {
           onCreated={(srv) => {
             setShowCreateModal(false);
             refreshData();
-            setSelectedServerId(srv.id);
-            setPage('server-detail');
+            navigate({ page: 'server-detail', serverId: srv.id, tab: 'console' });
             notify(tr(lang, 'プロビジョニングを開始しました', 'Server provisioning started'));
           }}
         />

@@ -17,9 +17,18 @@ body {
 }
 
 .dashboard-metrics .mantine-Badge-root,
-.dashboard-server-table .mantine-Badge-root {
+.dashboard-server-table .mantine-Badge-root,
+.users-table-panel .mantine-Badge-root {
   width: max-content;
   flex-shrink: 0;
+}
+
+.users-table-panel {
+  overflow-x: auto;
+}
+
+.users-table-panel table {
+  min-width: 35rem;
 }
 
 .dashboard-server-list {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Anchor,
   Badge,
   Box,
@@ -62,6 +63,7 @@ import {
   User,
 } from '../types';
 import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
+import { ServerTab, serverTabLabels } from '../navigation';
 import { describeScheduleTiming, formatScheduleDate, scheduleZoneLabel, ScheduleZone } from '../scheduleTiming';
 import { StatusIndicator, TunnelStatusTag } from './DashboardAndWizard';
 import { useConfirmDialog } from './ConfirmModal';
@@ -71,6 +73,8 @@ export function ServerDetailView({
   lang,
   user,
   serverId,
+  tab,
+  onTabChange,
   proxlane,
   onBack,
   onServerDeleted,
@@ -80,6 +84,8 @@ export function ServerDetailView({
   lang: Lang;
   user: User;
   serverId: string;
+  tab: ServerTab;
+  onTabChange: (tab: ServerTab) => void;
   proxlane: ProxlaneOverview | null;
   onBack: () => void;
   onServerDeleted: () => void;
@@ -88,7 +94,7 @@ export function ServerDetailView({
 }) {
   const t = dict[lang];
   const [srv, setSrv] = useState<Server | null>(null);
-  const [tab, setTab] = useState<string>('console');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [stats, setStats] = useState<ServerStats | null>(null);
   const [cmdInput, setCmdInput] = useState('');
@@ -122,12 +128,15 @@ export function ServerDetailView({
   const [savingSettings, setSavingSettings] = useState(false);
 
   const loadServer = async () => {
+    setLoadError(null);
     try {
       const data = await apiFetch<Server>(`/api/v1/servers/${serverId}`);
       setSrv(data);
       if (data.stats) setStats(data.stats);
-    } catch (ex: any) {
-      notify(ex.message, true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : tr(lang, 'サーバーを読み込めませんでした', 'Could not load the server');
+      if (srv) notify(message, true);
+      else setLoadError(message);
     }
   };
 
@@ -204,14 +213,27 @@ export function ServerDetailView({
     }
   };
 
+  const hasServer = srv !== null;
   useEffect(() => {
+    if (!hasServer) return;
     if (tab === 'files') loadFiles('/');
     if (tab === 'backups') loadBackups();
     if (tab === 'schedules') loadSchedules();
     if (tab === 'members') loadMembers();
-  }, [tab, serverId]);
+  }, [tab, serverId, hasServer]);
 
   if (!srv) {
+    if (loadError) {
+      return (
+        <Alert color="red" title={tr(lang, 'サーバーを表示できませんでした', 'Could not open the server')}>
+          <Text size="sm">{loadError}</Text>
+          <Group mt="sm">
+            <Button variant="default" onClick={onBack}>{tr(lang, '一覧に戻る', 'Back to servers')}</Button>
+            <Button variant="default" onClick={loadServer}>{tr(lang, '再読み込み', 'Retry')}</Button>
+          </Group>
+        </Alert>
+      );
+    }
     return (
       <Paper p="lg">
         <Text size="xs" c="dimmed">
@@ -524,7 +546,7 @@ export function ServerDetailView({
                   variant="subtle"
                   color="gray"
                   leftSection={<Sliders size={11} />}
-                  onClick={() => setTab('settings')}
+                  onClick={() => onTabChange('settings')}
                 >
                   {tr(lang, '固定枠・期限設定', 'Port & Expiry')}
                 </Button>
@@ -548,25 +570,25 @@ export function ServerDetailView({
       </Paper>
 
       {/* Sub-navigation Tabs */}
-      <Tabs value={tab} onChange={(v) => v && setTab(v)}>
-        <Tabs.List>
+      <Tabs value={tab} onChange={(value) => value && onTabChange(value as ServerTab)}>
+        <Tabs.List aria-label={tr(lang, 'サーバー管理', 'Server management')}>
           <Tabs.Tab value="console" leftSection={<Terminal size={14} />}>
-            {t.console}
+            {t[serverTabLabels.console]}
           </Tabs.Tab>
           <Tabs.Tab value="files" leftSection={<FolderOpen size={14} />}>
-            {t.files}
+            {t[serverTabLabels.files]}
           </Tabs.Tab>
           <Tabs.Tab value="backups" leftSection={<Archive size={14} />}>
-            {t.backups}
+            {t[serverTabLabels.backups]}
           </Tabs.Tab>
           <Tabs.Tab value="schedules" leftSection={<Clock size={14} />}>
-            {t.schedules}
+            {t[serverTabLabels.schedules]}
           </Tabs.Tab>
           <Tabs.Tab value="members" leftSection={<Users size={14} />}>
-            {t.subusers}
+            {t[serverTabLabels.members]}
           </Tabs.Tab>
           <Tabs.Tab value="settings" leftSection={<Sliders size={14} />}>
-            {t.settings}
+            {t[serverTabLabels.settings]}
           </Tabs.Tab>
         </Tabs.List>
 

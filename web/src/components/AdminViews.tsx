@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -36,6 +36,7 @@ import {
   WebhookEndpoint,
 } from '../types';
 import { formatDateTime, Lang, tr } from '../i18n';
+import { IntegrationTab, integrationTabLabel } from '../navigation';
 import { useConfirmDialog } from './ConfirmModal';
 import { TunnelStatusTag } from './DashboardAndWizard';
 
@@ -52,20 +53,38 @@ export function UsersAdminView({
 }) {
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
   const [users, setUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const latestLoad = useRef(0);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'user' | 'admin'>('user');
 
-  const load = () => {
-    apiFetch<{ data: User[] }>('/api/v1/admin/users').then((r) => setUsers(r.data));
+  const load = async () => {
+    const request = ++latestLoad.current;
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      const result = await apiFetch<{ data: User[] }>('/api/v1/admin/users');
+      if (request === latestLoad.current) setUsers(result.data);
+    } catch (error) {
+      if (request === latestLoad.current) {
+        setUsersError(error instanceof Error ? error.message : tr(lang, 'ユーザーを読み込めませんでした', 'Could not load users'));
+      }
+    } finally {
+      if (request === latestLoad.current) setUsersLoading(false);
+    }
   };
   useEffect(() => {
     load();
   }, []);
 
   const execCreateUser = async () => {
+    if (creating) return;
+    setCreating(true);
     try {
       await apiFetch('/api/v1/admin/users', {
         method: 'POST',
@@ -85,13 +104,15 @@ export function UsersAdminView({
       notify(tr(lang, 'ユーザーを追加しました', 'User created'));
     } catch (ex: any) {
       notify(ex.message, true);
+    } finally {
+      setCreating(false);
     }
   };
 
   return (
     <Stack gap="md">
       <Box>
-        <Text fw={700} size="md">
+        <Text component="h1" fw={700} size="md" m={0}>
           {tr(lang, 'ユーザー管理', 'User Management')}
         </Text>
         <Text size="xs" c="dimmed">
@@ -107,6 +128,7 @@ export function UsersAdminView({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (creating) return;
             if (role === 'admin') {
               askConfirm({
                 title: tr(
@@ -128,48 +150,59 @@ export function UsersAdminView({
             await execCreateUser();
           }}
         >
-          <SimpleGrid cols={{ base: 1, sm: 5 }} spacing="xs">
+          <SimpleGrid type="container" cols={{ base: 1, '27rem': 2, '52rem': 5 }} spacing="sm">
             <TextInput
               required
-              placeholder={tr(lang, 'ユーザー名', 'username')}
+              label={tr(lang, 'ユーザー名', 'Username')}
               value={username}
               onChange={(e) => setUsername(e.currentTarget.value)}
             />
             <TextInput
               required
               type="email"
+              label={tr(lang, 'メールアドレス', 'Email address')}
               placeholder="email@example.com"
               value={email}
               onChange={(e) => setEmail(e.currentTarget.value)}
             />
             <TextInput
-              placeholder={tr(lang, '表示名', 'Display Name')}
+              label={tr(lang, '表示名（任意）', 'Display name (optional)')}
               value={displayName}
               onChange={(e) => setDisplayName(e.currentTarget.value)}
             />
             <PasswordInput
               required
               minLength={8}
-              placeholder={tr(lang, 'パスワード (8文字以上)', 'Password (8+)')}
+              autoComplete="new-password"
+              label={tr(lang, 'パスワード', 'Password')}
+              placeholder={tr(lang, '8文字以上', 'At least 8 characters')}
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
-            <Group gap={6} wrap="nowrap">
-              <Select
-                value={role}
-                onChange={(v) => v && setRole(v as 'user' | 'admin')}
-                data={[
-                  { value: 'user', label: 'USER' },
-                  { value: 'admin', label: 'ADMIN' },
-                ]}
-              />
-              <Button type="submit">{tr(lang, '作成', 'Create')}</Button>
-            </Group>
+            <Select
+              label={tr(lang, '権限', 'Role')}
+              value={role}
+              allowDeselect={false}
+              onChange={(v) => v && setRole(v as 'user' | 'admin')}
+              data={[
+                { value: 'user', label: 'USER' },
+                { value: 'admin', label: 'ADMIN' },
+              ]}
+            />
           </SimpleGrid>
+          <Group justify="flex-end" mt="sm">
+            <Button type="submit" loading={creating}>{tr(lang, 'ユーザーを作成', 'Create user')}</Button>
+          </Group>
         </form>
       </Paper>
 
-      <Paper p={0}>
+      {usersError && (
+        <Alert color="red" title={tr(lang, 'ユーザー一覧を読み込めませんでした', 'Could not load the user list')}>
+          <Text size="sm">{usersError}</Text>
+          <Button variant="default" mt="xs" onClick={load}>{tr(lang, '再読み込み', 'Retry')}</Button>
+        </Alert>
+      )}
+      <Paper p={0} className="users-table-panel">
         <Table>
           <Table.Thead>
             <Table.Tr>
@@ -183,13 +216,24 @@ export function UsersAdminView({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
+            {users.length === 0 && !usersError && (
+              <Table.Tr>
+                <Table.Td colSpan={5} ta="center" py="md">
+                  <Text role="status" size="sm" c="dimmed">
+                    {usersLoading
+                      ? tr(lang, 'ユーザーを読み込んでいます…', 'Loading users…')
+                      : tr(lang, 'ユーザーがいません', 'No users found')}
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            )}
             {users.map((u) => {
               const isSelf = Boolean(currentUser && currentUser.id === u.id);
               return (
                 <Table.Tr key={u.id}>
                   <Table.Td>
-                    <Group gap={6} wrap="nowrap">
-                      <Text size="xs" fw={600}>
+                    <Group gap={6}>
+                      <Text size="xs" fw={600} style={{ overflowWrap: 'anywhere' }}>
                         {u.display_name}
                       </Text>
                       {isSelf && (
@@ -198,12 +242,12 @@ export function UsersAdminView({
                         </Badge>
                       )}
                     </Group>
-                    <Text size="xs" ff="monospace" c="dimmed">
+                    <Text size="xs" ff="monospace" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                       @{u.username} {u.external_id ? `· ext:${u.external_id}` : ''}
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    <Text size="xs" ff="monospace">
+                    <Text size="xs" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
                       {u.email}
                     </Text>
                   </Table.Td>
@@ -301,6 +345,7 @@ export function UsersAdminView({
                         size="sm"
                         color="red"
                         variant="subtle"
+                        aria-label={tr(lang, `@${u.username} を削除`, `Delete @${u.username}`)}
                         disabled={isSelf}
                         onClick={() =>
                           askConfirm({
@@ -344,16 +389,19 @@ export function UsersAdminView({
 export function IntegrationsAdminView({
   lang = 'ja',
   proxlane,
+  tab,
+  onTabChange,
   onOpenProxlaneSettings,
   notify,
 }: {
   lang?: Lang;
   proxlane: ProxlaneOverview | null;
+  tab: IntegrationTab;
+  onTabChange: (tab: IntegrationTab) => void;
   onOpenProxlaneSettings: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
-  const [subTab, setSubTab] = useState<string>('api');
 
   // Application API keys
   const [keys, setKeys] = useState<ExternalAPIKey[]>([]);
@@ -446,13 +494,13 @@ export function IntegrationsAdminView({
         </Text>
       </Box>
 
-      <Tabs value={subTab} onChange={(v) => v && setSubTab(v)}>
-        <Tabs.List>
+      <Tabs value={tab} onChange={(value) => value && onTabChange(value as IntegrationTab)}>
+        <Tabs.List aria-label={tr(lang, 'API・通知連携', 'API & Alerts')}>
           <Tabs.Tab value="api" leftSection={<KeyRound size={14} />}>
-            {tr(lang, 'API キー・トークン管理', 'API Keys & Tokens')}
+            {integrationTabLabel('api', lang)}
           </Tabs.Tab>
           <Tabs.Tab value="notifications" leftSection={<Bell size={14} />}>
-            {tr(lang, 'Discord・Webhook 通知', 'Discord & Webhooks')}
+            {integrationTabLabel('notifications', lang)}
           </Tabs.Tab>
         </Tabs.List>
 

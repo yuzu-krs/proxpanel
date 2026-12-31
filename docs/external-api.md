@@ -149,9 +149,12 @@ sequenceDiagram
       "enabled": true,
       "assignment_mode": "reserved"
     },
+    "auto_start": true,
     "start_on_completion": true
   }
   ```
+
+  `auto_start` は Proxpanel 起動時の自動起動設定です。省略時は `true`、自動起動を止める場合は `false` を指定します。`start_on_completion` はインストール直後の起動を制御します。
   - `node_id: "auto"` を指定すると、必要メモリ・ディスクを満たすオンラインノードを自動選択する。
   - `assignment_mode: "reserved"` の場合、未割当の Proxlane 予約固定エンドポイント（該当プロトコル）を自動で 1 枠確保してロックする。空きがなければ `409 PROXLANE_RESERVED_SLOT_EXHAUSTED` を即座に返し、不完全な契約成立を防ぐ。
 

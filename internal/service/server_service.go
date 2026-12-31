@@ -27,7 +27,7 @@ type CreateServerInput struct {
 	MemoryLimitMB      int               `json:"memory_limit_mb"`
 	DiskLimitMB        int               `json:"disk_limit_mb"`
 	MaxBackups         int               `json:"max_backups"`
-	AutoStart          bool              `json:"auto_start"`
+	AutoStart          *bool             `json:"auto_start,omitempty"`
 	AutoRestartOnCrash *bool             `json:"auto_restart_on_crash,omitempty"`
 	Variables          map[string]string `json:"variables"`
 	TunnelEnabled      *bool             `json:"tunnel_enabled,omitempty"`
@@ -169,7 +169,7 @@ func (c *Container) CreateServer(ctx context.Context, in CreateServerInput) (*do
 			CPULimitPercent:    in.CPULimitPercent,
 			MemoryLimitMB:      in.MemoryLimitMB,
 			DiskLimitMB:        in.DiskLimitMB,
-			AutoStart:          in.AutoStart,
+			AutoStart:          in.AutoStart == nil || *in.AutoStart,
 			AutoRestartOnCrash: autoRestart,
 			MaxBackups:         in.MaxBackups,
 			DockerImage:        dockerImg,

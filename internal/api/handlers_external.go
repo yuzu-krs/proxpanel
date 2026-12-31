@@ -245,6 +245,7 @@ func (s *Server) handleExtCreateServer(w http.ResponseWriter, r *http.Request) {
 				AssignmentMode     string  `json:"assignment_mode"`
 				ReservedEndpointID *string `json:"reserved_endpoint_id"`
 			} `json:"tunnel"`
+			AutoStart         *bool `json:"auto_start"`
 			StartOnCompletion *bool `json:"start_on_completion"`
 		}
 		if err := json.NewDecoder(bytes.NewReader(rawBody)).Decode(&req); err != nil {
@@ -266,6 +267,7 @@ func (s *Server) handleExtCreateServer(w http.ResponseWriter, r *http.Request) {
 			TunnelEnabled:      req.Tunnel.Enabled,
 			AssignmentMode:     req.Tunnel.AssignmentMode,
 			ReservedEndpointID: req.Tunnel.ReservedEndpointID,
+			AutoStart:          req.AutoStart,
 			StartOnCompletion:  req.StartOnCompletion,
 		})
 		if err != nil {

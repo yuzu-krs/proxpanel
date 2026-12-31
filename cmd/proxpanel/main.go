@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -153,6 +154,24 @@ func newPanelCmd() *cobra.Command {
 	return cmd
 }
 
+func panelRunning(panelURL string) bool {
+	client := &http.Client{
+		Timeout:       time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get(panelURL + "/api/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var health struct {
+		Status   string `json:"status"`
+		AllInOne *bool  `json:"all_in_one"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&health) == nil &&
+		health.Status == "ok" && health.AllInOne != nil
+}
+
 func runServerProcess(
 	parentCtx context.Context,
 	allInOne bool,
@@ -169,6 +188,22 @@ func runServerProcess(
 	if err != nil {
 		return err
 	}
+
+	// Reserve the port before touching the database or starting games. The
+	// desktop shortcut may be launched while the login instance is running.
+	displayURL := "http://" + listenAddr
+	if strings.HasPrefix(listenAddr, ":") {
+		displayURL = "http://127.0.0.1" + listenAddr
+	}
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		if openBrowser && panelRunning(displayURL) {
+			openBrowserURL(displayURL)
+			return nil
+		}
+		return fmt.Errorf("listen on %s: %w", listenAddr, err)
+	}
+	defer listener.Close()
 
 	dbPath := filepath.Join(absDataDir, "proxpanel.db")
 	store, err := sqlite.Open(ctx, dbPath)
@@ -250,6 +285,10 @@ func runServerProcess(
 			gw.SetLocalNodeID(localNode.ID)
 		}
 		svcContainer.Cfg.RuntimeName = rt.Name()
+		if !mockPx && runtimeMode != "mock" {
+			svcContainer.LoginStartup = newLoginStartup(absDataDir, listenAddr, extListenAddr, runtimeMode)
+			svcContainer.InitLoginStartup(ctx)
+		}
 		svcContainer.ReconcileAutoStartServers(ctx)
 		svcContainer.StartBackgroundWorkers(ctx)
 		logger.Info("Proxpanel all-in-one initialized",
@@ -290,17 +329,11 @@ func runServerProcess(
 
 	errCh := make(chan error, 1)
 	go func() {
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 
-	displayURL := "http://127.0.0.1:8080"
-	if strings.HasPrefix(listenAddr, ":") {
-		displayURL = "http://127.0.0.1" + listenAddr
-	} else if !strings.HasPrefix(listenAddr, "http") {
-		displayURL = "http://" + listenAddr
-	}
 	fmt.Printf("\n  Proxpanel v%s が起動しました！\n  管理画面 URL: %s\n\n", Version, displayURL)
 	if openBrowser {
 		go func() {

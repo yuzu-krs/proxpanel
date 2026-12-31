@@ -7,6 +7,8 @@ export function tr(lang: Lang, ja: string, en: string): string {
 export const dict = {
   ja: {
     dashboard: 'サーバー一覧',
+    startup: '起動設定',
+    autoStartServer: 'Proxpanel 起動時にこのサーバーを自動起動',
     users: 'ユーザー管理',
     integrations: 'API・通知連携',
     templates: 'ゲームテンプレート',
@@ -37,6 +39,8 @@ export const dict = {
   },
   en: {
     dashboard: 'Servers',
+    startup: 'Startup Settings',
+    autoStartServer: 'Start this server when Proxpanel starts',
     users: 'Users',
     integrations: 'API & Alerts',
     templates: 'Game Templates',

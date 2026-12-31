@@ -27,6 +27,7 @@ import {
   KeyRound,
   LogOut,
   Moon,
+  Power,
   ScrollText,
   Server as ServerIcon,
   ShieldCheck,
@@ -44,6 +45,7 @@ import {
   ProxlaneSettingsModal,
 } from './components/DashboardAndWizard';
 import { ServerDetailView } from './components/ServerDetailView';
+import { StartupAdminView } from './components/StartupAdminView';
 import {
   AuditLogsAdminView,
   IntegrationsAdminView,
@@ -56,6 +58,7 @@ type NavPage =
   | 'dashboard'
   | 'server-detail'
   | 'users'
+  | 'startup'
   | 'integrations'
   | 'templates'
   | 'audit'
@@ -190,6 +193,7 @@ export function App() {
 
   const navItems: { id: NavPage; label: string; icon: any; adminOnly?: boolean }[] = [
     { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
+    { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
     { id: 'users', label: t.users, icon: Users, adminOnly: true },
     { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
@@ -354,6 +358,7 @@ export function App() {
               lang={lang}
               user={user}
               serverId={selectedServerId}
+              key={selectedServerId}
               proxlane={proxlane}
               onBack={() => setPage('dashboard')}
               onServerDeleted={() => {
@@ -364,6 +369,21 @@ export function App() {
               }}
               onGlobalRefresh={refreshData}
               notify={notify}
+            />
+          )}
+
+          {page === 'startup' && isAdmin && (
+            <StartupAdminView
+              lang={lang}
+              servers={servers}
+              notify={notify}
+              onServerSaved={(updated) =>
+                setServers((current) =>
+                  current.map((server) =>
+                    server.id === updated.id ? { ...server, auto_start: updated.auto_start } : server
+                  )
+                )
+              }
             />
           )}
 

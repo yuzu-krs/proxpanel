@@ -1438,6 +1438,7 @@ export function CreateServerModal({
   const [memoryMB, setMemoryMB] = useState<number>(4096);
   const [cpuPercent, setCpuPercent] = useState<number>(200);
   const [diskMB, setDiskMB] = useState<number>(10240);
+  const [autoStart, setAutoStart] = useState(true);
   const [vars, setVars] = useState<Record<string, string>>({});
   const [tunnelEnabled, setTunnelEnabled] = useState(true);
   const [assignMode, setAssignMode] = useState<'dynamic' | 'reserved'>('dynamic');
@@ -1499,6 +1500,7 @@ export function CreateServerModal({
           cpu_limit_percent: cpuPercent,
           memory_limit_mb: memoryMB,
           disk_limit_mb: diskMB,
+          auto_start: autoStart,
           variables: vars,
           tunnel_enabled: tunnelEnabled,
           assignment_mode: assignMode,
@@ -1590,6 +1592,12 @@ export function CreateServerModal({
                 styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
             </SimpleGrid>
+
+            <Switch
+              label={dict[lang].autoStartServer}
+              checked={autoStart}
+              onChange={(e) => setAutoStart(e.currentTarget.checked)}
+            />
 
             <Paper p="sm">
               <Group justify="space-between" mb={tunnelEnabled ? 'sm' : 0}>

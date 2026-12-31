@@ -64,6 +64,7 @@ func (s *Server) handleSetupInitialize(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	s.svc.InitLoginStartup(r.Context())
 	setSessionCookie(w, r, sessToken)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"user":       u,

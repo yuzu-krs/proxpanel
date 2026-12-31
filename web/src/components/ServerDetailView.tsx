@@ -115,20 +115,20 @@ export function ServerDetailView({
   const [inviteIdent, setInviteIdent] = useState('');
   const [inviteRole, setInviteRole] = useState('operator');
 
-  const [editName, setEditName] = useState('');
-  const [editAutoStart, setEditAutoStart] = useState(false);
-  const [editAutoRestart, setEditAutoRestart] = useState(true);
-  const [editVars, setEditVars] = useState<Record<string, string>>({});
+  // Keep local edits separate from live server updates, and PATCH only changed fields.
+  const [settings, setSettings] = useState<{
+    name?: string;
+    auto_start?: boolean;
+    auto_restart_on_crash?: boolean;
+    variables?: Record<string, string>;
+  }>({});
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const loadServer = async () => {
     try {
       const data = await apiFetch<Server>(`/api/v1/servers/${serverId}`);
       setSrv(data);
       if (data.stats) setStats(data.stats);
-      setEditName(data.name);
-      setEditAutoStart(data.auto_start);
-      setEditAutoRestart(data.auto_restart_on_crash);
-      setEditVars(data.env_vars || {});
     } catch (ex: any) {
       notify(ex.message, true);
     }
@@ -1815,32 +1815,43 @@ export function ServerDetailView({
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mb="sm">
                 <TextInput
                   label={tr(lang, 'サーバー名', 'Server Name')}
-                  value={editName}
-                  onChange={(e) => setEditName(e.currentTarget.value)}
+                  value={settings.name ?? srv.name}
+                  disabled={savingSettings}
+                  onChange={(e) => setSettings({ ...settings, name: e.currentTarget.value })}
                 />
                 <Group gap="lg" align="flex-end" pb={4}>
                   <Switch
                     size="xs"
-                    label={tr(lang, 'ホスト起動時に自動起動', 'Auto-start on boot')}
-                    checked={editAutoStart}
-                    onChange={(e) => setEditAutoStart(e.currentTarget.checked)}
+                    label={t.autoStartServer}
+                    checked={settings.auto_start ?? srv.auto_start}
+                    disabled={savingSettings}
+                    onChange={(e) => setSettings({ ...settings, auto_start: e.currentTarget.checked })}
                   />
                   <Switch
                     size="xs"
                     label={tr(lang, 'クラッシュ時に自動再起動', 'Auto-restart on crash')}
-                    checked={editAutoRestart}
-                    onChange={(e) => setEditAutoRestart(e.currentTarget.checked)}
+                    checked={settings.auto_restart_on_crash ?? srv.auto_restart_on_crash}
+                    disabled={savingSettings}
+                    onChange={(e) =>
+                      setSettings({ ...settings, auto_restart_on_crash: e.currentTarget.checked })
+                    }
                   />
                 </Group>
               </SimpleGrid>
 
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                {Object.entries(editVars).map(([k, val]) => (
+                {Object.entries(srv.env_vars || {}).map(([k, val]) => (
                   <TextInput
                     key={k}
                     label={k}
-                    value={val}
-                    onChange={(e) => setEditVars({ ...editVars, [k]: e.currentTarget.value })}
+                    value={settings.variables?.[k] ?? val}
+                    disabled={savingSettings}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        variables: { ...settings.variables, [k]: e.currentTarget.value },
+                      })
+                    }
                     styles={{
                       label: { fontFamily: 'var(--mantine-font-family-monospace)' },
                       input: { fontFamily: 'var(--mantine-font-family-monospace)' },
@@ -1851,21 +1862,23 @@ export function ServerDetailView({
 
               <Group justify="flex-end" mt="md">
                 <Button
+                  loading={savingSettings}
+                  disabled={Object.keys(settings).length === 0}
                   onClick={async () => {
+                    setSavingSettings(true);
                     try {
                       const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}`, {
                         method: 'PATCH',
-                        body: JSON.stringify({
-                          name: editName,
-                          auto_start: editAutoStart,
-                          auto_restart_on_crash: editAutoRestart,
-                          variables: editVars,
-                        }),
+                        body: JSON.stringify(settings),
                       });
                       setSrv(updated);
+                      setSettings({});
+                      onGlobalRefresh();
                       notify(tr(lang, '設定を保存しました', 'Settings saved'));
                     } catch (ex: any) {
                       notify(ex.message, true);
+                    } finally {
+                      setSavingSettings(false);
                     }
                   }}
                 >

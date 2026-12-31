@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzu-krs/proxpanel/internal/agent/tunnel"
@@ -32,6 +34,9 @@ type Config struct {
 
 // Container wires all application use-case services cleanly over Repository and NodeGateway interfaces.
 type Container struct {
+	LoginStartup  LoginStartup
+	autoStartOnce sync.Once
+
 	Cfg          Config
 	Store        repository.Store
 	Cipher       *security.Cipher
@@ -68,7 +73,7 @@ func NewContainer(
 	}
 }
 
-// Bootstrap seeds official embedded templates and (in all-in-one mode) auto-registers the local node and reconciles auto_start servers.
+// Bootstrap seeds official embedded templates and registers the local node in all-in-one mode.
 func (c *Container) Bootstrap(ctx context.Context) (*domain.Node, error) {
 	if err := c.syncOfficialTemplates(ctx); err != nil {
 		return nil, err
@@ -92,21 +97,52 @@ func (c *Container) Bootstrap(ctx context.Context) (*domain.Node, error) {
 	return localNode, nil
 }
 
-// ReconcileAutoStartServers restarts servers marked auto_start=true after host/process boot.
+// ReconcileAutoStartServers runs once after the gateway is ready. The agent
+// owns subsequent crash retries and their backoff for the rest of this boot.
 func (c *Container) ReconcileAutoStartServers(ctx context.Context) {
+	c.autoStartOnce.Do(func() {
+		c.startServersAtBoot(ctx)
+	})
+}
+
+func (c *Container) startServersAtBoot(ctx context.Context) {
 	servers, err := c.Store.Servers().ListAll(ctx)
 	if err != nil {
+		slog.Warn("could not load servers for automatic startup", "error", err)
 		return
 	}
 	for _, srv := range servers {
+		if ctx.Err() != nil {
+			return
+		}
 		if srv.IsSuspended {
 			continue
 		}
-		if srv.AutoStart && (srv.Status == domain.ServerStatusRunning || srv.Status == domain.ServerStatusStopped) {
-			_ = c.PowerServer(ctx, srv.ID, "start")
-		} else if srv.Status == domain.ServerStatusStarting || srv.Status == domain.ServerStatusStopping {
-			_ = c.Store.Servers().UpdateStatus(ctx, srv.ID, domain.ServerStatusStopped, "")
-			_ = c.Store.Servers().ResetServerPortsRuntime(ctx, srv.ID, domain.TunnelStatusStopped)
+		node, err := c.Store.Nodes().GetByID(ctx, srv.NodeID)
+		if err != nil || node.Status != "online" {
+			continue
+		}
+		switch srv.Status {
+		case domain.ServerStatusStarting, domain.ServerStatusStopping:
+			// An interrupted transition belongs to the previous agent process.
+			err := c.Store.WithTx(ctx, func(tx repository.Store) error {
+				if err := tx.Servers().UpdateStatus(ctx, srv.ID, domain.ServerStatusStopped, ""); err != nil {
+					return err
+				}
+				return tx.Servers().ResetServerPortsRuntime(ctx, srv.ID, domain.TunnelStatusStopped)
+			})
+			if err != nil {
+				slog.Warn("could not clear interrupted server state", "server_id", srv.ID, "error", err)
+				continue
+			}
+		case domain.ServerStatusRunning, domain.ServerStatusStopped, domain.ServerStatusCrashed:
+		default:
+			continue
+		}
+		if srv.AutoStart {
+			if err := c.PowerServer(ctx, srv.ID, "start"); err != nil {
+				slog.Warn("automatic server start failed", "server_id", srv.ID, "error", err)
+			}
 		}
 	}
 }

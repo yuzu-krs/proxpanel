@@ -122,6 +122,7 @@ Proxpanel は利用主体と信頼境界に応じて API を明確に 3 系統�
 
 | メソッド | パス | 権限 | 説明 |
 | :--- | :--- | :--- | :--- |
+| `GET` / `PUT` | `/api/v1/admin/startup` | Admin（変更にはログインセッションが必要） | Windows サインイン時の自動起動。更新時は `{"enabled":true}` または `{"enabled":false}` を送信。応答は `supported` と `enabled` の真偽値 |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/api/v1/admin/users...` | Admin | 全ユーザーアカウントの作成・ロール変更・有効/無効化 |
 | `GET` / `POST` / `DELETE` | `/api/v1/admin/nodes...` | Admin | ノード一覧・新規リモートノード追加トークン発行・削除 |
 | `GET` | `/api/v1/templates` | Authenticated | 利用可能なゲームテンプレート一覧・入力変数スキーマ取得 |

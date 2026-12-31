@@ -62,6 +62,7 @@ try {
         $WshShell = New-Object -ComObject WScript.Shell
         $Shortcut = $WshShell.CreateShortcut((Join-Path $DesktopDir "Proxpanel.lnk"))
         $Shortcut.TargetPath = $BinPath
+        $Shortcut.Arguments = '--listen 127.0.0.1:8080 --data-dir ".\data" --open'
         $Shortcut.WorkingDirectory = $InstallDir
         $Shortcut.Description = "Proxpanel ゲームサーバー管理パネル"
         $Shortcut.Save()
@@ -71,8 +72,9 @@ try {
 Write-Host ""
 Write-Host "インストールが完了しました！" -ForegroundColor Green
 Write-Host "  保存先: $InstallDir"
-Write-Host "  次回以降はデスクトップの「Proxpanel」アイコン（または Proxpanelを起動.bat）をダブルクリックするだけで起動します。"
+Write-Host "  初期設定後は Windows サインイン時に Proxpanel が自動起動します。管理画面の「起動設定」で変更できます。"
+Write-Host "  管理画面を開くにはデスクトップの「Proxpanel」アイコンをダブルクリックしてください。"
 Write-Host ""
 Write-Host "Proxpanel を起動してブラウザを開きます..." -ForegroundColor Cyan
 
-Start-Process -FilePath $BinPath -WorkingDirectory $InstallDir -ArgumentList @("--listen", "127.0.0.1:8080", "--data-dir", $DataDir, "--open")
+Start-Process -FilePath $BinPath -WorkingDirectory $InstallDir -ArgumentList @("--listen", "127.0.0.1:8080", "--data-dir", ".\data", "--open")

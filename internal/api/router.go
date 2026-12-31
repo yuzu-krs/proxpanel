@@ -115,6 +115,9 @@ func NewRouter(svc *service.Container) http.Handler {
 			authed.Route("/admin", func(adm chi.Router) {
 				adm.Use(s.requireAdmin)
 
+				adm.Get("/startup", s.handleGetStartup)
+				adm.With(requireSession).Put("/startup", s.handleSetStartup)
+
 				adm.Put("/proxlane/token", s.handleSetProxlaneToken)
 				adm.Delete("/proxlane/token", s.handleUnlinkProxlaneToken)
 				adm.Post("/proxlane/sync", s.handleSyncProxlane)

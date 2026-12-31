@@ -11,38 +11,49 @@ export interface ConfirmOptions {
   onConfirm: () => Promise<void> | void;
 }
 
+interface ConfirmDialogState {
+  options: ConfirmOptions;
+  opened: boolean;
+}
+
 export function useConfirmDialog(lang: Lang) {
-  const [opts, setOpts] = useState<ConfirmOptions | null>(null);
+  const [dialog, setDialog] = useState<ConfirmDialogState | null>(null);
   const [loading, setLoading] = useState(false);
 
   const askConfirm = (options: ConfirmOptions) => {
-    setOpts(options);
+    setDialog({ options, opened: true });
   };
 
+  if (!dialog) return { askConfirm, confirmModal: null };
+
+  const { options, opened } = dialog;
   const close = () => {
-    if (loading) return;
-    setOpts(null);
+    if (loading || !opened) return;
+    setDialog((current) => current === dialog ? { ...current, opened: false } : current);
   };
 
   const handleConfirm = async () => {
-    if (!opts) return;
+    if (!opened || loading) return;
     setLoading(true);
     try {
-      await opts.onConfirm();
-      setOpts(null);
+      await options.onConfirm();
+      setDialog((current) => current === dialog ? { ...current, opened: false } : current);
     } finally {
       setLoading(false);
     }
   };
 
-  const tone = opts?.color || 'red';
+  const tone = options.color ?? 'red';
   const StatusIcon =
     tone === 'teal' ? CheckCircle2 : tone === 'yellow' ? AlertTriangle : AlertOctagon;
 
   const modal = (
     <Modal
-      opened={Boolean(opts)}
+      opened={opened}
       onClose={close}
+      onExitTransitionEnd={() =>
+        setDialog((current) => current === dialog && !current.opened ? null : current)
+      }
       centered
       size={420}
       withCloseButton={!loading}
@@ -61,7 +72,7 @@ export function useConfirmDialog(lang: Lang) {
             <StatusIcon size={15} />
           </ThemeIcon>
           <Text fw={700} size="sm" lh={1.3}>
-            {opts?.title}
+            {options.title}
           </Text>
         </Group>
       }
@@ -69,7 +80,7 @@ export function useConfirmDialog(lang: Lang) {
       <Stack gap="sm">
         <Box pl={38}>
           <Text size="xs" c="dimmed" lh={1.65}>
-            {opts?.message}
+            {options.message}
           </Text>
         </Box>
         <Divider mt={4} />
@@ -78,7 +89,7 @@ export function useConfirmDialog(lang: Lang) {
             {tr(lang, 'キャンセル', 'Cancel')}
           </Button>
           <Button size="xs" color={tone} loading={loading} onClick={handleConfirm}>
-            {opts?.confirmLabel || tr(lang, '実行する', 'Confirm')}
+            {options.confirmLabel || tr(lang, '実行する', 'Confirm')}
           </Button>
         </Group>
       </Stack>

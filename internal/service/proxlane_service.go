@@ -764,7 +764,7 @@ func (c *Container) validateTunnelQuotaTx(ctx context.Context, tx repository.Sto
 		return domain.NewError(403, "PROXLANE_ACCOUNT_SUSPENDED", "Proxlane アカウントが停止中 (ACCOUNT_SUSPENDED) のため公開を開始できません。", nil)
 	}
 	if needsUDP && !cfg.UDPAllowed {
-		return domain.NewError(422, "PROXLANE_UDP_NOT_ALLOWED", "現在の Proxlane 契約プラン（Free）では UDP トンネルは利用できません。Plus / Pro プランが必要です。", nil)
+		return domain.NewError(422, "PROXLANE_UDP_NOT_ALLOWED", "連携中の Proxlane 契約では UDP トンネルを利用できません。", nil)
 	}
 
 	activeOther, err := tx.Proxlane().CountActiveTunnelsInPanel(ctx, excludeTargetID)

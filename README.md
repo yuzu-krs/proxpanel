@@ -69,6 +69,8 @@ docker compose up -d --build
 
 Bedrock・Terraria・Factorio は **x86-64 Linux の Docker** で動作します。Bedrock の作成時は Minecraft EULA への同意が必要です。外部公開する場合、Bedrock（UDP 19132）と Factorio（UDP 34197）は UDP 対応の Proxlane 枠を使い、Terraria は TCP 7777 を使います。ここでのポートはゲーム側のポートです。
 
+「リソース・公開」でゲーム側のプロトコルとポートを確認し、公開ポートの割り当て方法を選びます。通常は「動的ポート」でそのまま公開できます。同じ公開ポートを使い続ける場合は「予約済みの固定ポート」を選びます。
+
 管理画面の「ゲームテンプレート管理」で読み込める Egg は [Proxpanel の GameTemplate YAML](docs/game-templates.md) 形式です。Pterodactyl の Egg JSON は YAML へ移植してから登録します。
 
 ### ステップ 3：公開アドレスを共有して遊ぶ！

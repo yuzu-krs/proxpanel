@@ -1480,12 +1480,23 @@ export function CreateServerModal({
   const freeReserved = (proxlane?.reserved_endpoints || []).filter(
     (ep) => ep.protocol === primaryProto && !ep.assigned_server_id
   );
+  let publishError = '';
+  if (tunnelEnabled && proxlane?.configured) {
+    if (primaryProto === 'udp' && !proxlane.udp_allowed) {
+      publishError = tr(lang, '連携中の Proxlane 契約では UDP を公開できません。公開をオフにすると、サーバーを作成できます。', 'The linked Proxlane plan does not allow UDP. Turn off publishing to create the server.');
+    } else if (assignMode === 'reserved' && freeReserved.length === 0) {
+      publishError = tr(lang, 'このプロトコルで使える固定ポートがありません。動的ポートを選んでください。', 'No fixed ports are available for this protocol. Choose a dynamic port.');
+    } else if (assignMode === 'reserved' && reservedEpId && !freeReserved.some((ep) => ep.id === reservedEpId)) {
+      publishError = tr(lang, '選んだ固定ポートが利用できなくなりました。選び直してください。', 'The selected fixed port is no longer available. Choose another port.');
+    }
+  }
 
   const onSelectTemplate = (slug: string | null) => {
     if (!slug) return;
     const previousDefault = selectedSlug === 'minecraft-java-paper' ? 'mc-paper-01' : `${selectedSlug}-01`;
     if (name === previousDefault) setName(slug === 'minecraft-java-paper' ? 'mc-paper-01' : `${slug}-01`);
     setSelectedSlug(slug);
+    setAssignMode('dynamic');
     setReservedEpId('');
     const found = templates.find((x) => x.slug === slug);
     if (found?.spec) {
@@ -1498,7 +1509,7 @@ export function CreateServerModal({
   };
 
   const submitCreate = async () => {
-    if (runtimeUnavailable || bedrockEulaRequired) return;
+    if (runtimeUnavailable || bedrockEulaRequired || publishError) return;
     setErr('');
     setLoading(true);
     try {
@@ -1538,6 +1549,11 @@ export function CreateServerModal({
       {err && (
         <Alert color="red" variant="light" mb="sm" py="xs">
           <Text size="xs">{err}</Text>
+        </Alert>
+      )}
+      {step > 0 && publishError && (
+        <Alert color="orange" variant="light" mb="sm" py="xs">
+          <Text size="xs">{publishError}</Text>
         </Alert>
       )}
 
@@ -1623,10 +1639,13 @@ export function CreateServerModal({
                   <Text size="xs" fw={600}>
                     {tr(lang, 'Proxlane 外部公開トンネル', 'Proxlane Public Tunnel')}
                   </Text>
-                  <Text size="xs" c="dimmed">
-                    {tr(lang, '利用可能枠', 'Available Slots')}: {proxlane?.available_tunnels ?? 0} /{' '}
-                    {proxlane?.max_tunnels ?? 0}
-                  </Text>
+                  {proxlane && (
+                    <Text size="xs" c="dimmed">
+                      {proxlane.configured
+                        ? `${tr(lang, '利用可能枠', 'Available slots')} ${proxlane.available_tunnels} / ${proxlane.max_tunnels}`
+                        : tr(lang, 'Proxlane 未連携', 'Proxlane account not linked')}
+                    </Text>
+                  )}
                 </Box>
                 <Switch
                   label={tr(lang, '公開 ON', 'Publish ON')}
@@ -1637,10 +1656,11 @@ export function CreateServerModal({
 
               {tunnelEnabled && (
                 <Stack gap="xs">
-                  {primaryProto === 'udp' && (
-                    <Text size="xs" c={proxlane?.configured && !proxlane.udp_allowed ? 'orange' : 'dimmed'}>
-                      {tr(lang, '外部公開には UDP 対応の Proxlane 枠が必要です。', 'Publishing requires a UDP-capable Proxlane plan.')}
-                    </Text>
+                  {primaryPort && (
+                    <Group gap="xs">
+                      <Text size="xs" fw={600}>{tr(lang, 'ゲーム側のポート', 'Game port')}</Text>
+                      <Code>{primaryPort.protocol.toUpperCase()} {primaryPort.container_port}</Code>
+                    </Group>
                   )}
                   <SegmentedControl
                     size="xs"
@@ -1650,15 +1670,22 @@ export function CreateServerModal({
                     data={[
                       {
                         value: 'dynamic',
-                        label: tr(lang, '動的ポート (自動割当)', 'Dynamic Port (Auto)'),
+                        label: tr(lang, '動的ポート', 'Dynamic Public Port'),
                       },
                       {
                         value: 'reserved',
-                        label: tr(lang, '予約固定エンドポイント', 'Reserved Endpoint'),
+                        label: freeReserved.length
+                          ? tr(lang, '予約済みの固定ポート', 'Reserved Fixed Port')
+                          : tr(lang, '固定ポート（空きなし）', 'Fixed Port (Unavailable)'),
+                        disabled: freeReserved.length === 0,
                       },
                     ]}
                   />
-                  {assignMode === 'reserved' && (
+                  {assignMode === 'dynamic' ? (
+                    <Text size="xs" c="dimmed">
+                      {tr(lang, '公開ポートは自動で割り当てられます。接続先はサーバー詳細に表示されます。', 'The public port is assigned automatically. Find the connection address on the server details page.')}
+                    </Text>
+                  ) : (
                     <Select
                       label={tr(lang, '使用する固定エンドポイント', 'Reserved Endpoint')}
                       placeholder={tr(
@@ -1732,11 +1759,11 @@ export function CreateServerModal({
           {step === 0 ? tr(lang, 'キャンセル', 'Cancel') : tr(lang, '戻る', 'Back')}
         </Button>
         {step < 2 ? (
-          <Button disabled={runtimeUnavailable} onClick={() => setStep(step + 1)}>
+          <Button disabled={runtimeUnavailable || (step === 1 && Boolean(publishError))} onClick={() => setStep(step + 1)}>
             {tr(lang, '次へ', 'Next')}
           </Button>
         ) : (
-          <Button disabled={runtimeUnavailable || bedrockEulaRequired} loading={loading} onClick={submitCreate}>
+          <Button disabled={runtimeUnavailable || bedrockEulaRequired || Boolean(publishError)} loading={loading} onClick={submitCreate}>
             {tr(lang, 'プロビジョニング開始', 'Start Provisioning')}
           </Button>
         )}

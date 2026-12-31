@@ -34,7 +34,7 @@ import (
 	"github.com/yuzu-krs/proxpanel/internal/service"
 )
 
-const Version = "0.3.0"
+const Version = "0.3.1"
 
 func envOr(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {

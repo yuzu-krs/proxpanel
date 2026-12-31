@@ -331,8 +331,8 @@ export function ServerDetailView({
     expiresIn?: string
   ) => {
     const prevPort = srv.ports.find((p) => p.id === portId);
-    if (srv.status === 'running') {
-      if (prevPort?.tunnel_enabled && !enabled) {
+    if (srv.status === 'running' && prevPort) {
+      if (prevPort.tunnel_enabled && !enabled) {
         askConfirm({
           title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
           message: tr(
@@ -346,13 +346,14 @@ export function ServerDetailView({
         });
         return;
       }
-      if (!prevPort?.tunnel_enabled && enabled) {
+      if (!prevPort.tunnel_enabled && enabled) {
+        const target = `${prevPort.protocol.toUpperCase()} ${prevPort.container_port}`;
         askConfirm({
           title: tr(lang, '外部公開トンネルを開始しますか？', 'Enable Public Tunnel?'),
           message: tr(
             lang,
-            `稼働中のサーバー「${srv.name}」のポートを Proxlane 経由で外部公開します（同時トンネル枠を消費します）。`,
-            `Publish this port on running server "${srv.name}" via Proxlane? This will consume a concurrent tunnel slot.`
+            `稼働中のサーバー「${srv.name}」の ${target} を Proxlane 経由で外部公開します。`,
+            `Publish ${target} on running server "${srv.name}" via Proxlane?`
           ),
           confirmLabel: tr(lang, '公開を開始する', 'Enable Tunnel'),
           color: 'teal',
@@ -360,7 +361,7 @@ export function ServerDetailView({
         });
         return;
       }
-      if (prevPort?.tunnel_enabled && enabled && prevPort.assignment_mode !== mode) {
+      if (prevPort.tunnel_enabled && enabled && prevPort.assignment_mode !== mode) {
         askConfirm({
           title: tr(lang, '公開アドレス割当方式を切り替えますか？', 'Switch Tunnel Assignment Mode?'),
           message: tr(

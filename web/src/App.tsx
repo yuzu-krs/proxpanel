@@ -14,6 +14,7 @@ import {
   Paper,
   PasswordInput,
   Stack,
+  Tabs,
   Text,
   TextInput,
   useMantineColorScheme,
@@ -33,12 +34,12 @@ import {
   ShieldCheck,
   Sun,
   UserCircle,
-  Users,
 } from 'lucide-react';
 import { apiFetch } from './api';
 import { ProxlaneOverview, Server, User } from './types';
 import { dict, Lang, tr } from './i18n';
 import {
+  AccountTab,
   integrationTabLabel,
   mainNavigation,
   MainPage,
@@ -99,10 +100,10 @@ export function App() {
 
   const t = dict[lang];
   const isAdmin = user?.global_role === 'admin';
+  const accountTab = navigation.page === 'account' && isAdmin ? navigation.tab : 'settings';
   const navItems = [
     { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
     { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
-    { id: 'users', label: t.users, icon: Users, adminOnly: true },
     { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
     { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
@@ -117,6 +118,8 @@ export function App() {
     pageTitle = name ? `${tabLabel} · ${name}` : tabLabel;
   } else if (page === 'integrations' && navigation.page === 'integrations') {
     pageTitle = `${integrationTabLabel(navigation.tab, lang)} · ${t.integrations}`;
+  } else if (page === 'account') {
+    pageTitle = `${accountTab === 'users' ? t.users : t.accountSettings} · ${t.account}`;
   }
   if (booting) pageTitle = undefined;
   else if (!setupCompleted) pageTitle = tr(lang, '初期セットアップ', 'Setup');
@@ -132,6 +135,16 @@ export function App() {
     window.addEventListener('hashchange', syncNavigation);
     return () => window.removeEventListener('hashchange', syncNavigation);
   }, []);
+
+  useEffect(() => {
+    if (!user || navigation.page !== 'account') return;
+    const current = readNavigation();
+    if (current.page !== 'account' || current.tab !== navigation.tab) return;
+    const account = { page: 'account', tab: accountTab } as const;
+    const href = navigationHref(account);
+    if (window.location.hash !== href) window.history.replaceState(null, '', href);
+    if (navigation.tab !== accountTab) setNavigation(account);
+  }, [navigation, accountTab, user]);
 
   const navigate = (next: Navigation) => {
     window.location.hash = navigationHref(next);
@@ -423,10 +436,6 @@ export function App() {
             />
           )}
 
-          {page === 'users' && isAdmin && (
-            <UsersAdminView currentUser={user} lang={lang} notify={notify} />
-          )}
-
           {navigation.page === 'integrations' && isAdmin && (
             <IntegrationsAdminView
               lang={lang}
@@ -443,147 +452,157 @@ export function App() {
           {page === 'audit' && isAdmin && <AuditLogsAdminView lang={lang} />}
 
           {page === 'account' && (
-            <Stack gap="md" maw={560}>
-              <Text fw={700} size="md">
+            <Stack gap="md">
+              <Text component="h1" fw={700} size="md" m={0}>
                 {t.account}
               </Text>
-
-              <Paper p="md">
-                <Text fw={600} size="sm" mb="xs">
-                  {tr(lang, 'パスワード変更', 'Change Password')}
-                </Text>
-                <PasswordInput
-                  mb="xs"
-                  autoComplete="current-password"
-                  placeholder={tr(lang, '現在のパスワード', 'Current password')}
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.currentTarget.value)}
-                />
-                <Group gap="xs">
-                  <PasswordInput
-                    style={{ flex: 1 }}
-                    autoComplete="new-password"
-                    minLength={8}
-                    placeholder={tr(
-                      lang,
-                      '新しいパスワード (8文字以上)',
-                      'New password (8+ characters)'
-                    )}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.currentTarget.value)}
-                  />
-                  <Button
-                    disabled={!currentPassword || newPassword.length < 8}
-                    onClick={() =>
-                      askConfirm({
-                        title: tr(lang, 'パスワードを変更しますか？', 'Change Password?'),
-                        message: tr(
-                          lang,
-                          '変更するとすべての端末からログアウトし、個人アクセストークンも失効します。',
-                          'Changing your password signs you out on all devices and revokes your personal access tokens.'
-                        ),
-                        confirmLabel: tr(lang, '変更する', 'Update Password'),
-                        color: 'yellow',
-                        onConfirm: async () => {
-                          try {
-                            await apiFetch('/api/v1/auth/password', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                current_password: currentPassword,
-                                new_password: newPassword,
-                              }),
-                            });
-                            resetSession();
-                            notify(tr(lang, 'パスワードを更新しました。再ログインしてください。', 'Password updated. Sign in again.'));
-                          } catch (ex: any) {
-                            notify(ex.message, true);
-                          }
-                        },
-                      })
-                    }
-                  >
-                    {tr(lang, '更新', 'Update')}
-                  </Button>
-                </Group>
-              </Paper>
-
-              <Paper p="md">
-                <Group justify="space-between" mb="xs">
-                  <Group gap={6}>
-                    <ShieldCheck size={15} color="var(--mantine-color-teal-5)" />
-                    <Text fw={600} size="sm">
-                      {tr(lang, '二要素認証 (TOTP 2FA)', 'Two-Factor Authentication (TOTP 2FA)')}
-                    </Text>
-                  </Group>
-                  <Badge color={user.totp_enabled ? 'teal' : 'gray'} variant="outline">
-                    {user.totp_enabled
-                      ? tr(lang, '有効', 'ENABLED')
-                      : tr(lang, '無効', 'DISABLED')}
-                  </Badge>
-                </Group>
-
-                {user.totp_enabled ? (
-                  <Stack gap="xs">
-                    <Text size="xs" c="dimmed">
-                      {tr(
-                        lang,
-                        '現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。',
-                        '2FA is currently active. Enter your current password to disable it.'
-                      )}
-                    </Text>
-                    <Group gap="xs">
+              <Tabs
+                value={accountTab}
+                keepMounted={false}
+                onChange={(tab) => tab && navigate({ page: 'account', tab: tab as AccountTab })}
+              >
+                <Tabs.List aria-label={t.account} display={isAdmin ? undefined : 'none'}>
+                  <Tabs.Tab value="settings">{t.accountSettings}</Tabs.Tab>
+                  {isAdmin && <Tabs.Tab value="users">{t.users}</Tabs.Tab>}
+                </Tabs.List>
+                <Tabs.Panel value="settings" pt={isAdmin ? 'md' : 0}>
+                  <Stack gap="md" maw={560}>
+                    <Paper p="md">
+                      <Text fw={600} size="sm" mb="xs">
+                        {tr(lang, 'パスワード変更', 'Change Password')}
+                      </Text>
                       <PasswordInput
-                        style={{ flex: 1 }}
+                        mb="xs"
+                        autoComplete="current-password"
                         placeholder={tr(lang, '現在のパスワード', 'Current password')}
-                        value={totpDisablePw}
-                        onChange={(e) => setTotpDisablePw(e.currentTarget.value)}
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.currentTarget.value)}
                       />
-                      <Button
-                        color="red"
-                        variant="outline"
-                        disabled={!totpDisablePw}
-                        onClick={() =>
-                          askConfirm({
-                            title: tr(
-                              lang,
-                              '二要素認証を無効化しますか？',
-                              'Disable Two-Factor Authentication?'
-                            ),
-                            message: tr(
-                              lang,
-                              'TOTP ワンタイムコード保護を解除すると、パスワードのみでログイン可能になりセキュリティ強度が低下します。',
-                              'Disabling TOTP 2FA allows sign-in with only your password and lowers account security.'
-                            ),
-                            confirmLabel: tr(lang, '無効化する', 'Disable 2FA'),
-                            color: 'red',
-                            onConfirm: async () => {
-                              try {
-                                const res = await apiFetch<{ user: User }>(
-                                  '/api/v1/auth/totp/disable',
-                                  {
+                      <Group gap="xs">
+                        <PasswordInput
+                          style={{ flex: 1 }}
+                          autoComplete="new-password"
+                          minLength={8}
+                          placeholder={tr(
+                            lang,
+                            '新しいパスワード (8文字以上)',
+                            'New password (8+ characters)'
+                          )}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.currentTarget.value)}
+                        />
+                        <Button
+                          disabled={!currentPassword || newPassword.length < 8}
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(lang, 'パスワードを変更しますか？', 'Change Password?'),
+                              message: tr(
+                                lang,
+                                '変更するとすべての端末からログアウトし、個人アクセストークンも失効します。',
+                                'Changing your password signs you out on all devices and revokes your personal access tokens.'
+                              ),
+                              confirmLabel: tr(lang, '変更する', 'Update Password'),
+                              color: 'yellow',
+                              onConfirm: async () => {
+                                try {
+                                  await apiFetch('/api/v1/auth/password', {
                                     method: 'POST',
-                                    body: JSON.stringify({ password: totpDisablePw }),
-                                  }
-                                );
-                                setUser(res.user);
-                                setTotpDisablePw('');
-                                notify(
-                                  tr(
+                                    body: JSON.stringify({
+                                      current_password: currentPassword,
+                                      new_password: newPassword,
+                                    }),
+                                  });
+                                  resetSession();
+                                  notify(tr(lang, 'パスワードを更新しました。再ログインしてください。', 'Password updated. Sign in again.'));
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            })
+                          }
+                        >
+                          {tr(lang, '更新', 'Update')}
+                        </Button>
+                      </Group>
+                    </Paper>
+
+                    <Paper p="md">
+                      <Group justify="space-between" mb="xs">
+                        <Group gap={6}>
+                          <ShieldCheck size={15} color="var(--mantine-color-teal-5)" />
+                          <Text fw={600} size="sm">
+                            {tr(lang, '二要素認証 (TOTP 2FA)', 'Two-Factor Authentication (TOTP 2FA)')}
+                          </Text>
+                        </Group>
+                        <Badge color={user.totp_enabled ? 'teal' : 'gray'} variant="outline">
+                          {user.totp_enabled
+                            ? tr(lang, '有効', 'ENABLED')
+                            : tr(lang, '無効', 'DISABLED')}
+                        </Badge>
+                      </Group>
+
+                      {user.totp_enabled ? (
+                        <Stack gap="xs">
+                          <Text size="xs" c="dimmed">
+                            {tr(
+                              lang,
+                              '現在二要素認証が有効です。無効化する場合は現在のパスワードを入力してください。',
+                              '2FA is currently active. Enter your current password to disable it.'
+                            )}
+                          </Text>
+                          <Group gap="xs">
+                            <PasswordInput
+                              style={{ flex: 1 }}
+                              placeholder={tr(lang, '現在のパスワード', 'Current password')}
+                              value={totpDisablePw}
+                              onChange={(e) => setTotpDisablePw(e.currentTarget.value)}
+                            />
+                            <Button
+                              color="red"
+                              variant="outline"
+                              disabled={!totpDisablePw}
+                              onClick={() =>
+                                askConfirm({
+                                  title: tr(
                                     lang,
-                                    '二要素認証を無効化しました',
-                                    'Two-factor authentication disabled'
-                                  )
-                                );
-                              } catch (ex: any) {
-                                notify(ex.message, true);
+                                    '二要素認証を無効化しますか？',
+                                    'Disable Two-Factor Authentication?'
+                                  ),
+                                  message: tr(
+                                    lang,
+                                    'TOTP ワンタイムコード保護を解除すると、パスワードのみでログイン可能になりセキュリティ強度が低下します。',
+                                    'Disabling TOTP 2FA allows sign-in with only your password and lowers account security.'
+                                  ),
+                                  confirmLabel: tr(lang, '無効化する', 'Disable 2FA'),
+                                  color: 'red',
+                                  onConfirm: async () => {
+                                    try {
+                                      const res = await apiFetch<{ user: User }>(
+                                        '/api/v1/auth/totp/disable',
+                                        {
+                                          method: 'POST',
+                                          body: JSON.stringify({ password: totpDisablePw }),
+                                        }
+                                      );
+                                      setUser(res.user);
+                                      setTotpDisablePw('');
+                                      notify(
+                                        tr(
+                                          lang,
+                                          '二要素認証を無効化しました',
+                                          'Two-factor authentication disabled'
+                                        )
+                                      );
+                                    } catch (ex: any) {
+                                      notify(ex.message, true);
+                                    }
+                                  },
+                                })
                               }
-                            },
-                          })
-                        }
-                      >
-                        {tr(lang, '無効化', 'Disable')}
-                      </Button>
-                    </Group>
+                            >
+                              {tr(lang, '無効化', 'Disable')}
+                            </Button>
+                          </Group>
                   </Stack>
                 ) : totpSecret ? (
                   <Stack gap="xs">
@@ -684,6 +703,14 @@ export function App() {
                   </Group>
                 )}
               </Paper>
+                  </Stack>
+                </Tabs.Panel>
+                {isAdmin && (
+                  <Tabs.Panel value="users" pt="md">
+                    <UsersAdminView currentUser={user} lang={lang} notify={notify} />
+                  </Tabs.Panel>
+                )}
+              </Tabs>
             </Stack>
           )}
         </Box>

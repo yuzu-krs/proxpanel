@@ -1,6 +1,6 @@
 import { Lang, tr } from './i18n';
 
-const mainPages = ['dashboard', 'startup', 'users', 'integrations', 'templates', 'audit', 'account'] as const;
+const mainPages = ['dashboard', 'startup', 'integrations', 'templates', 'audit', 'account'] as const;
 export type MainPage = (typeof mainPages)[number];
 
 export const serverTabLabels = {
@@ -14,6 +14,7 @@ export const serverTabLabels = {
 export type ServerTab = keyof typeof serverTabLabels;
 
 export type IntegrationTab = 'api' | 'notifications';
+export type AccountTab = 'settings' | 'users';
 
 export function integrationTabLabel(tab: IntegrationTab, lang: Lang) {
   return tab === 'api'
@@ -22,12 +23,15 @@ export function integrationTabLabel(tab: IntegrationTab, lang: Lang) {
 }
 
 export type Navigation =
-  | { page: Exclude<MainPage, 'integrations'> }
+  | { page: Exclude<MainPage, 'integrations' | 'account'> }
   | { page: 'integrations'; tab: IntegrationTab }
+  | { page: 'account'; tab: AccountTab }
   | { page: 'server-detail'; serverId: string; tab: ServerTab };
 
 export function mainNavigation(page: MainPage): Navigation {
-  return page === 'integrations' ? { page, tab: 'api' } : { page };
+  if (page === 'integrations') return { page, tab: 'api' };
+  if (page === 'account') return { page, tab: 'settings' };
+  return { page };
 }
 
 export function readNavigation(): Navigation {
@@ -44,6 +48,9 @@ export function readNavigation(): Navigation {
   if (page === 'integrations') {
     return { page, tab: entity === 'notifications' ? 'notifications' : 'api' };
   }
+  if (page === 'account' || page === 'users') {
+    return { page: 'account', tab: page === 'users' || entity === 'users' ? 'users' : 'settings' };
+  }
   return mainNavigation(mainPages.find((candidate) => candidate === page) ?? 'dashboard');
 }
 
@@ -55,6 +62,8 @@ export function navigationHref(navigation: Navigation) {
       return `#/servers/${encodeURIComponent(navigation.serverId)}/${navigation.tab}`;
     case 'integrations':
       return `#/integrations/${navigation.tab}`;
+    case 'account':
+      return navigation.tab === 'users' ? '#/account/users' : '#/account';
     default:
       return `#/${navigation.page}`;
   }

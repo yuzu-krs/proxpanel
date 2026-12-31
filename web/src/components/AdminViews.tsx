@@ -111,18 +111,13 @@ export function UsersAdminView({
 
   return (
     <Stack gap="md">
-      <Box>
-        <Text component="h1" fw={700} size="md" m={0}>
-          {tr(lang, 'ユーザー管理', 'User Management')}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {tr(
-            lang,
-            'ローカルアカウントおよび外部契約サイト連携ユーザーの権限・有効状態を管理します。',
-            'Manage local accounts, external billing users, roles, and active status.'
-          )}
-        </Text>
-      </Box>
+      <Text size="xs" c="dimmed">
+        {tr(
+          lang,
+          'ローカルアカウントおよび外部契約サイト連携ユーザーの権限・有効状態を管理します。',
+          'Manage local accounts, external billing users, roles, and active status.'
+        )}
+      </Text>
 
       <Paper p="sm">
         <form

@@ -39,10 +39,14 @@ export function scheduleCron(
   clockTime: string,
   days: string[],
   zone: ScheduleZone,
-  customCron: string
+  customCron: string,
+  hourlyMinute: number | string
 ): string {
   if (frequency === 'custom') return customCron.trim();
-  if (frequency === 'hourly') return '0 * * * *';
+  if (frequency === 'hourly') {
+    if (typeof hourlyMinute !== 'number' || !Number.isInteger(hourlyMinute) || hourlyMinute < 0 || hourlyMinute > 59) return '';
+    return `${hourlyMinute} * * * *`;
+  }
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime)) return '';
   if (frequency === 'weekly' && days.length === 0) return '';
 
@@ -60,7 +64,6 @@ export function describeScheduleTiming(expr: string, zone: ScheduleZone, lang: L
   if (!/^\d{1,2}$/.test(minute) || Number(minute) > 59 || monthDay !== '*' || month !== '*') return;
   const minuteText = minute.padStart(2, '0');
   if (hour === '*' && weekdays === '*') {
-    if (Number(minute) === 0) return tr(lang, '毎時ちょうど', 'Hourly on the hour');
     return tr(lang, `毎時 ${minuteText}分`, `Every hour at :${minuteText}`);
   }
   if (!/^\d{1,2}$/.test(hour) || Number(hour) > 23) return;

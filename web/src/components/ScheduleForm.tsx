@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Button, Chip, Group, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Button, Chip, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { Plus } from 'lucide-react';
 import { apiFetch } from '../api';
 import { Lang, tr } from '../i18n';
@@ -27,6 +27,7 @@ export function ScheduleForm({
 }) {
   const [frequency, setFrequency] = useState<ScheduleFrequency>('daily');
   const [clockTime, setClockTime] = useState('04:00');
+  const [hourlyMinute, setHourlyMinute] = useState<number | string>(0);
   const [weekdays, setWeekdays] = useState<string[]>([]);
   const [customCron, setCustomCron] = useState('');
   const [action, setAction] = useState<ScheduleAction>('backup');
@@ -42,11 +43,12 @@ export function ScheduleForm({
     start: tr(lang, 'サーバーを起動', 'Start server'),
     command: tr(lang, 'コマンドを実行', 'Run command'),
   };
-  const cron = scheduleCron(frequency, clockTime, weekdays, zone, customCron);
+  const cron = scheduleCron(frequency, clockTime, weekdays, zone, customCron, hourlyMinute);
 
   const applyPreset = (preset: 'backup' | 'save' | 'restart') => {
     setFrequency(preset === 'save' ? 'hourly' : 'daily');
     setClockTime(preset === 'restart' ? '05:00' : '04:00');
+    if (preset === 'save') setHourlyMinute(0);
     setAction(preset === 'save' ? 'command' : preset);
     setArgument(preset === 'save' ? 'save-all' : '');
     setOnlyWhenOnline(preset !== 'backup');
@@ -133,7 +135,7 @@ export function ScheduleForm({
               data={[
                 { value: 'daily', label: tr(lang, '毎日', 'Daily') },
                 { value: 'weekly', label: tr(lang, '曜日を選ぶ', 'Selected weekdays') },
-                { value: 'hourly', label: tr(lang, '毎時ちょうど', 'Hourly on the hour') },
+                { value: 'hourly', label: tr(lang, '1時間ごと', 'Every hour') },
                 { value: 'custom', label: tr(lang, '詳細設定（Cron）', 'Advanced (Cron)') },
               ]}
               onChange={(value) => {
@@ -179,6 +181,19 @@ export function ScheduleForm({
                 label={tr(lang, '実行時刻', 'Time')}
                 value={clockTime}
                 onChange={(event) => setClockTime(event.currentTarget.value)}
+              />
+            )}
+            {frequency === 'hourly' && (
+              <NumberInput
+                required
+                label={tr(lang, '実行する分（0〜59）', 'Minute of each hour (0–59)')}
+                value={hourlyMinute}
+                onChange={setHourlyMinute}
+                min={0}
+                max={59}
+                allowDecimal={false}
+                allowNegative={false}
+                clampBehavior="strict"
               />
             )}
             {frequency === 'custom' && (

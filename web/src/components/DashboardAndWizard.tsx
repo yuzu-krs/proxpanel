@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Badge,
   Box,
   Button,
+  Checkbox,
   Code,
   CopyButton,
   Divider,
@@ -1421,11 +1423,13 @@ export function ProxlaneSettingsModal({
 export function CreateServerModal({
   lang,
   proxlane,
+  runtimeName,
   onClose,
   onCreated,
 }: {
   lang: Lang;
   proxlane: ProxlaneOverview | null;
+  runtimeName: string;
   onClose: () => void;
   onCreated: (srv: Server) => void;
 }) {
@@ -1468,14 +1472,21 @@ export function CreateServerModal({
   }, []);
 
   const currentTmpl = templates.find((t) => t.slug === selectedSlug);
-  const primaryProto = currentTmpl?.spec?.ports.find((p) => p.primary)?.protocol || 'tcp';
+  const primaryPort = currentTmpl?.spec?.ports.find((p) => p.primary);
+  const primaryProto = primaryPort?.protocol || 'tcp';
+  const dockerOnly = currentTmpl?.spec?.runtime?.docker_only;
+  const runtimeUnavailable = dockerOnly && runtimeName !== 'docker-engine' && runtimeName !== 'mock-container-runtime';
+  const bedrockEulaRequired = selectedSlug === 'minecraft-bedrock' && vars.EULA !== 'true';
   const freeReserved = (proxlane?.reserved_endpoints || []).filter(
     (ep) => ep.protocol === primaryProto && !ep.assigned_server_id
   );
 
   const onSelectTemplate = (slug: string | null) => {
     if (!slug) return;
+    const previousDefault = selectedSlug === 'minecraft-java-paper' ? 'mc-paper-01' : `${selectedSlug}-01`;
+    if (name === previousDefault) setName(slug === 'minecraft-java-paper' ? 'mc-paper-01' : `${slug}-01`);
     setSelectedSlug(slug);
+    setReservedEpId('');
     const found = templates.find((x) => x.slug === slug);
     if (found?.spec) {
       const next: Record<string, string> = {};
@@ -1487,6 +1498,7 @@ export function CreateServerModal({
   };
 
   const submitCreate = async () => {
+    if (runtimeUnavailable || bedrockEulaRequired) return;
     setErr('');
     setLoading(true);
     try {
@@ -1541,6 +1553,12 @@ export function CreateServerModal({
               value={selectedSlug}
               onChange={onSelectTemplate}
             />
+            {dockerOnly && (
+              <Text size="xs" c={runtimeUnavailable ? 'orange' : 'dimmed'}>
+                {tr(lang, 'Linux の Docker ノードが必要です。', 'Requires a Linux Docker node.')}
+                {primaryPort && ` ${primaryPort.protocol.toUpperCase()} ${primaryPort.container_port}`}
+              </Text>
+            )}
             <TextInput
               label={tr(lang, 'サーバー名', 'Server Name')}
               required
@@ -1619,6 +1637,11 @@ export function CreateServerModal({
 
               {tunnelEnabled && (
                 <Stack gap="xs">
+                  {primaryProto === 'udp' && (
+                    <Text size="xs" c={proxlane?.configured && !proxlane.udp_allowed ? 'orange' : 'dimmed'}>
+                      {tr(lang, '外部公開には UDP 対応の Proxlane 枠が必要です。', 'Publishing requires a UDP-capable Proxlane plan.')}
+                    </Text>
+                  )}
                   <SegmentedControl
                     size="xs"
                     fullWidth
@@ -1666,16 +1689,28 @@ export function CreateServerModal({
             {(currentTmpl?.spec?.variables || [])
               .filter((v) => v.user_viewable)
               .map((v) =>
-                v.type === 'boolean' ? (
+                selectedSlug === 'minecraft-bedrock' && v.key === 'EULA' ? (
+                  <Checkbox
+                    key={v.key}
+                    checked={vars[v.key] === 'true'}
+                    onChange={(event) =>
+                      setVars({ ...vars, [v.key]: String(event.currentTarget.checked) })
+                    }
+                    label={tr(lang, 'Minecraft EULA に同意する', 'I accept the Minecraft EULA')}
+                    description={
+                      <Anchor size="xs" href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">
+                        {tr(lang, 'Minecraft EULA を読む', 'Read the Minecraft EULA')}
+                      </Anchor>
+                    }
+                  />
+                ) : v.type === 'boolean' || v.type === 'enum' ? (
                   <Select
                     key={v.key}
                     label={lang === 'ja' ? `${v.name} (${v.key})` : v.key}
                     value={vars[v.key] ?? v.default}
                     onChange={(val) => val && setVars({ ...vars, [v.key]: val })}
-                    data={[
-                      { value: 'true', label: 'true' },
-                      { value: 'false', label: 'false' },
-                    ]}
+                    disabled={!v.user_editable}
+                    data={v.type === 'boolean' ? ['true', 'false'] : (v.options || [])}
                   />
                 ) : (
                   <TextInput
@@ -1697,9 +1732,11 @@ export function CreateServerModal({
           {step === 0 ? tr(lang, 'キャンセル', 'Cancel') : tr(lang, '戻る', 'Back')}
         </Button>
         {step < 2 ? (
-          <Button onClick={() => setStep(step + 1)}>{tr(lang, '次へ', 'Next')}</Button>
+          <Button disabled={runtimeUnavailable} onClick={() => setStep(step + 1)}>
+            {tr(lang, '次へ', 'Next')}
+          </Button>
         ) : (
-          <Button loading={loading} onClick={submitCreate}>
+          <Button disabled={runtimeUnavailable || bedrockEulaRequired} loading={loading} onClick={submitCreate}>
             {tr(lang, 'プロビジョニング開始', 'Start Provisioning')}
           </Button>
         )}

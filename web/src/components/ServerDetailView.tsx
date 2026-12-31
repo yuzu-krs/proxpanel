@@ -609,8 +609,8 @@ export function ServerDetailView({
                         srv.status === 'running'
                           ? tr(
                               lang,
-                              '> コマンドを入力 (list, say, whitelist, stop...)',
-                              '> Type server command (list, say, whitelist, stop...)'
+                              '> サーバーコマンドを入力',
+                              '> Type a server command'
                             )
                           : tr(lang, 'サーバー停止中', 'Instance offline')
                       }

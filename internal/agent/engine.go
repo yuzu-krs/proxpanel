@@ -225,6 +225,7 @@ func (e *Engine) DeployServer(_ context.Context, req nodegateway.DeployRequest) 
 		if req.RunInstaller {
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
 			err := e.rt.RunInstaller(bgCtx, runtime.InstallOptions{
+				DockerOnly:     req.TemplateSpec.Runtime.DockerOnly,
 				ServerID:       req.ServerID,
 				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
 				DataDir:        sfs.BaseDir(),
@@ -274,6 +275,7 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 			e.appendConsoleLine(req.ServerID, "[Agent] "+jarName+" not found; running installer automatically...")
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
 			instErr := e.rt.RunInstaller(ctx, runtime.InstallOptions{
+				DockerOnly:     req.TemplateSpec.Runtime.DockerOnly,
 				ServerID:       req.ServerID,
 				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
 				DataDir:        sfs.BaseDir(),
@@ -321,6 +323,7 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	e.setServerState(req.ServerID, domain.ServerStatusStarting, "")
 
 	info, err := e.rt.StartServer(ctx, runtime.StartOptions{
+		DockerOnly:      req.TemplateSpec.Runtime.DockerOnly,
 		ServerID:        req.ServerID,
 		DataDir:         sfs.BaseDir(),
 		Image:           req.DockerImage,

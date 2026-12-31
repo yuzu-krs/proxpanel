@@ -12,7 +12,7 @@
 ## 特徴
 
 - **ポート開放・固定IP不要**: Proxlane トークンを貼り付けるだけで、友達がすぐ参加できる公開アドレスを自動発行
-- **1画面でかんたん作成**: Paper / Vanilla / Fabric / Forge / NeoForge を選んでボタンを押すだけでサーバー本体を自動ダウンロード＆起動
+- **1画面でかんたん作成**: Minecraft Java（Paper / Vanilla / Fabric / Forge / NeoForge）、Minecraft Bedrock、Terraria、Factorio をテンプレートから作成
 - **初心者でも迷わない管理画面**: ゲームモード・難易度・最大人数の変更、OP付与、ホワイトリスト追加、自動バックアップまでボタン操作で完結
 - **1人の Proxlane 契約でシェア可能**: 運営者1人が Proxlane を契約していれば、保有しているトンネル枠で複数のサーバーを公開可能
 
@@ -65,7 +65,11 @@ docker compose up -d --build
 ### ステップ 2：サーバーを作成
 1. 右上の **「新規サーバー作成」** ボタンを押します。
 2. テンプレート（迷ったら **`Minecraft Java - Paper`** がおすすめ）とメモリ量・公開設定を選んで作成します。
-3. Minecraft 本体のダウンロードから起動まで自動で行われます（初回は1分ほどかかります）。
+3. ゲームサーバー本体のダウンロードと初回起動が行われます。
+
+Bedrock・Terraria・Factorio は **x86-64 Linux の Docker** で動作します。Bedrock の作成時は Minecraft EULA への同意が必要です。外部公開する場合、Bedrock（UDP 19132）と Factorio（UDP 34197）は UDP 対応の Proxlane 枠を使い、Terraria は TCP 7777 を使います。ここでのポートはゲーム側のポートです。
+
+管理画面の「ゲームテンプレート管理」で読み込める Egg は [Proxpanel の GameTemplate YAML](docs/game-templates.md) 形式です。Pterodactyl の Egg JSON は YAML へ移植してから登録します。
 
 ### ステップ 3：公開アドレスを共有して遊ぶ！
 1. サーバーが `RUNNING`、トンネルが `CONNECTED` になると **公開アドレス**（例: `proxlane.com:18281`）が表示されます。

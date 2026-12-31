@@ -1,0 +1,98 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: terraria
+  name: "Terraria"
+  game_category: terraria
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "Terraria 公式の専用サーバー。初回起動時にワールドを生成します。"
+  tags: ["terraria", "tcp"]
+
+runtime:
+  docker_only: true
+  architecture: amd64
+  default_image: "ghcr.io/pterodactyl/yolks:debian_bookworm"
+  workdir: "/data"
+  command: ["./TerrariaServer.bin.x86_64", "-config", "serverconfig.txt"]
+  stop:
+    type: stdin
+    command: exit
+    timeout_seconds: 60
+  startup_detection:
+    done_regex: "(?i)listening on port|server started"
+
+ports:
+  - key: game
+    name: "Terraria"
+    protocol: tcp
+    container_port: 7777
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: TERM
+    name: "Linux コンソール形式"
+    type: string
+    default: "xterm"
+    required: true
+    user_viewable: false
+    user_editable: false
+  - key: TERRARIA_VERSION
+    name: "Terraria サーバー配布番号"
+    type: string
+    default: "1462"
+    required: true
+    validation_regex: "^[0-9]{4,6}$"
+    user_viewable: true
+    user_editable: true
+  - key: WORLD_SIZE
+    name: "ワールドサイズ（1: 小、2: 中、3: 大）"
+    type: enum
+    default: "1"
+    options: ["1", "2", "3"]
+    user_viewable: true
+    user_editable: true
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "8"
+    min: 1
+    max: 255
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: serverconfig.txt
+    format: properties
+    create_if_missing: true
+    set:
+      world: "/data/worlds/world.wld"
+      autocreate: "{{WORLD_SIZE}}"
+      worldname: "Proxpanel World"
+      port: "7777"
+      maxplayers: "{{MAX_PLAYERS}}"
+      upnp: "0"
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 900
+  script: |
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl unzip
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    url="https://terraria.org/api/download/pc-dedicated-server/terraria-server-${TERRARIA_VERSION}.zip"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 600 "$url" -o "$tmp/server.zip"
+    unzip -q "$tmp/server.zip" -d "$tmp/server"
+    platform=$(find "$tmp/server" -type f -name TerrariaServer.bin.x86_64 -print -quit)
+    test -n "$platform"
+    chmod 755 "$platform"
+    if [ -f /mnt/server/serverconfig.txt ]; then
+      rm -f "$(dirname "$platform")/serverconfig.txt"
+    fi
+    cp -a "$(dirname "$platform")/." /mnt/server/
+    mkdir -p /mnt/server/worlds

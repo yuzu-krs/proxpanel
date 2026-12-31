@@ -1,0 +1,95 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-bedrock
+  name: "Minecraft Bedrock"
+  game_category: minecraft-bedrock
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "Minecraft 統合版の公式 Dedicated Server"
+  tags: ["minecraft", "bedrock", "udp"]
+
+runtime:
+  docker_only: true
+  architecture: amd64
+  default_image: "ghcr.io/pterodactyl/yolks:debian_bookworm"
+  workdir: "/data"
+  command: ["./bedrock_server"]
+  stop:
+    type: stdin
+    command: stop
+    timeout_seconds: 30
+  startup_detection:
+    done_regex: "Server started"
+
+ports:
+  - key: game
+    name: "Bedrock"
+    protocol: udp
+    container_port: 19132
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: EULA
+    name: "Minecraft EULA に同意する"
+    description: "https://www.minecraft.net/eula"
+    type: boolean
+    default: "false"
+    required: true
+    validation_regex: "^true$"
+    user_viewable: true
+    user_editable: true
+  - key: LD_LIBRARY_PATH
+    name: "Bedrock ライブラリの場所"
+    type: string
+    default: "."
+    required: true
+    user_viewable: false
+    user_editable: false
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "10"
+    min: 1
+    max: 100
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: server.properties
+    format: properties
+    create_if_missing: true
+    set:
+      server-port: "19132"
+      max-players: "{{MAX_PLAYERS}}"
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 900
+  script: |
+    set -eu
+    test "$EULA" = true
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl jq unzip
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL --retry 2 --max-time 60 https://net-secondary.web.minecraft-services.net/api/v1.0/download/links -o "$tmp/links.json"
+    url=$(jq -er '.result.links[] | select(.downloadType == "serverBedrockLinux") | .downloadUrl' "$tmp/links.json")
+    case "$url" in
+      https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-*.zip) ;;
+      *) echo "Unexpected Minecraft Bedrock download URL" >&2; exit 1 ;;
+    esac
+    curl -fsSL --http1.1 -A 'Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/139.0' \
+      --proto '=https' --proto-redir '=https' --retry 2 --max-time 600 "$url" -o "$tmp/server.zip"
+    unzip -q "$tmp/server.zip" -d "$tmp/server"
+    test -f "$tmp/server/bedrock_server"
+    chmod 755 "$tmp/server/bedrock_server"
+    for file in server.properties permissions.json allowlist.json; do
+      if [ -e "/mnt/server/$file" ]; then
+        rm -f "$tmp/server/$file"
+      fi
+    done
+    cp -a "$tmp/server/." /mnt/server/

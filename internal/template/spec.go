@@ -33,6 +33,8 @@ type MetadataSpec struct {
 }
 
 type RuntimeSpec struct {
+	DockerOnly       bool              `yaml:"docker_only,omitempty" json:"docker_only,omitempty"`
+	Architecture     string            `yaml:"architecture,omitempty" json:"architecture,omitempty"`
 	DefaultImage     string            `yaml:"default_image" json:"default_image"`
 	ImageRules       []ImageRuleSpec   `yaml:"image_rules,omitempty" json:"image_rules,omitempty"`
 	Workdir          string            `yaml:"workdir" json:"workdir"`
@@ -180,6 +182,10 @@ func ParseAndValidateYAML(raw string) (*Spec, error) {
 	if spec.Install.TimeoutSeconds <= 0 {
 		spec.Install.TimeoutSeconds = 600
 	}
+	if spec.Runtime.Architecture != "" && (!spec.Runtime.DockerOnly ||
+		(spec.Runtime.Architecture != "amd64" && spec.Runtime.Architecture != "arm64")) {
+		return nil, domain.ErrValidation("runtime.architecture は Docker 用の amd64 または arm64 を指定してください。", nil)
+	}
 	return &spec, nil
 }
 
@@ -281,7 +287,7 @@ func RenderCommand(spec *Spec, vars map[string]string, memoryMB int) []string {
 	for _, token := range spec.Runtime.Command {
 		trimmed := strings.TrimSpace(token)
 		// If a token is purely a single variable like "{{JVM_FLAGS}}", split its space-separated flags into distinct argv elements.
-		if strings.HasPrefix(trimmed, "{{") && strings.HasSuffix(trimmed, "}}") && strings.Count(trimmed, "{{") == 1 {
+		if !spec.Runtime.DockerOnly && strings.HasPrefix(trimmed, "{{") && strings.HasSuffix(trimmed, "}}") && strings.Count(trimmed, "{{") == 1 {
 			key := strings.TrimSuffix(strings.TrimPrefix(trimmed, "{{"), "}}")
 			expanded := strings.TrimSpace(lookup(key))
 			if expanded == "" {

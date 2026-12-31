@@ -1,0 +1,74 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: factorio
+  name: "Factorio"
+  game_category: factorio
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "公式 Linux ヘッドレスサーバー。初回のインストールでセーブを生成します。"
+  tags: ["factorio", "udp"]
+
+runtime:
+  docker_only: true
+  architecture: amd64
+  default_image: "debian:bookworm-slim"
+  workdir: "/data"
+  command:
+    - "./bin/x64/factorio"
+    - "--start-server"
+    - "./saves/world.zip"
+    - "--server-settings"
+    - "./server-settings.json"
+    - "--port"
+    - "34197"
+  stop:
+    type: signal
+    timeout_seconds: 90
+  startup_detection:
+    done_regex: "InGame|Hosting game at"
+
+ports:
+  - key: game
+    name: "Factorio"
+    protocol: udp
+    container_port: 34197
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: FACTORIO_VERSION
+    name: "Factorio バージョン"
+    description: "stable または 2.0.72 のようなバージョン番号"
+    type: string
+    default: "stable"
+    required: true
+    validation_regex: "^(stable|[0-9]+\\.[0-9]+\\.[0-9]+)$"
+    user_viewable: true
+    user_editable: true
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 1200
+  script: |
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl jq xz-utils
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    url="https://factorio.com/get-download/${FACTORIO_VERSION}/headless/linux64"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 600 "$url" -o "$tmp/server.tar.xz"
+    tar -xJf "$tmp/server.tar.xz" -C "$tmp"
+    test -x "$tmp/factorio/bin/x64/factorio"
+    cp -a "$tmp/factorio/." /mnt/server/
+    mkdir -p /mnt/server/saves
+    cd /mnt/server
+    if [ ! -f server-settings.json ]; then
+      jq '.name = "Proxpanel Factorio" | .visibility.public = false | .visibility.lan = false' \
+        data/server-settings.example.json > server-settings.json
+    fi
+    if [ ! -f saves/world.zip ]; then
+      ./bin/x64/factorio --create ./saves/world.zip
+    fi

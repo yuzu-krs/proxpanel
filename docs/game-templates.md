@@ -13,6 +13,10 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 
 ## 2. テンプレート YAML スキーマ仕様 (`v1`)
 
+ネイティブの Linux ゲームには `runtime.docker_only: true` を指定します。x86-64 用の配布物を使う場合は `runtime.architecture: amd64` を指定します。この形式の起動定義は配列の要素をそれぞれ 1 引数として渡し、インストールと実行はいずれも Docker コンテナで行われます。
+
+同梱のゲームテンプレートには Minecraft Java 各種のほか、Minecraft Bedrock（UDP 19132）、Terraria（TCP 7777）、Factorio（UDP 34197）があります。Bedrock は Minecraft の公式配布先、Terraria は Terraria の公式専用サーバー配布先、Factorio は Factorio の公式ヘッドレス配布先から取得します。実行ファイルは Proxpanel のリリースに同梱されません。
+
 ```yaml
 apiVersion: proxpanel.io/v1
 kind: GameTemplate

@@ -89,6 +89,7 @@ export function App() {
   const [showProxlaneModal, setShowProxlaneModal] = useState(false);
 
   const [proxlane, setProxlane] = useState<ProxlaneOverview | null>(null);
+  const [runtimeName, setRuntimeName] = useState('');
   const [servers, setServers] = useState<Server[]>([]);
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -136,11 +137,12 @@ export function App() {
   useEffect(() => {
     (async () => {
       try {
-        const st = await apiFetch<{ setup_completed: boolean; mock_proxlane: boolean }>(
+        const st = await apiFetch<{ setup_completed: boolean; mock_proxlane: boolean; runtime_name: string }>(
           '/api/v1/setup/status'
         );
         setSetupCompleted(st.setup_completed);
         setMockProxlane(st.mock_proxlane);
+        setRuntimeName(st.runtime_name);
         if (st.setup_completed) {
           const me = await apiFetch<{ user: User }>('/api/v1/auth/me');
           setUser(me.user);
@@ -655,6 +657,7 @@ export function App() {
         <CreateServerModal
           lang={lang}
           proxlane={proxlane}
+          runtimeName={runtimeName}
           onClose={() => setShowCreateModal(false)}
           onCreated={(srv) => {
             setShowCreateModal(false);

@@ -7,6 +7,7 @@ import (
 )
 
 type InstallOptions struct {
+	DockerOnly     bool
 	ServerID       string
 	TemplateSlug   string
 	DataDir        string
@@ -17,6 +18,7 @@ type InstallOptions struct {
 }
 
 type StartOptions struct {
+	DockerOnly      bool
 	ServerID        string
 	DataDir         string
 	Image           string

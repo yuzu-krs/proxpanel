@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -69,6 +70,9 @@ func (c *Container) CreateServer(ctx context.Context, in CreateServerInput) (*do
 			return nil, pErr
 		}
 		spec = *parsed
+	}
+	if err := c.checkTemplateRuntime(&spec); err != nil {
+		return nil, err
 	}
 
 	resolvedVars, err := template.ResolveVariables(&spec, nil, in.Variables, true)
@@ -235,6 +239,9 @@ func (c *Container) buildDeployRequest(ctx context.Context, srv *domain.Server, 
 	if err != nil {
 		return nil, err
 	}
+	if err := c.checkTemplateRuntime(spec); err != nil {
+		return nil, err
+	}
 	cmd := template.RenderCommand(spec, srv.EnvVars, srv.MemoryLimitMB)
 	if strings.TrimSpace(srv.StartupCommandOverride) != "" {
 		cmd = strings.Fields(srv.StartupCommandOverride)
@@ -262,6 +269,21 @@ func (c *Container) buildDeployRequest(ctx context.Context, srv *domain.Server, 
 		ProxlaneToken:      pxToken,
 		Tunnels:            tunnelSpecs,
 	}, nil
+}
+
+func (c *Container) checkTemplateRuntime(spec *template.Spec) error {
+	if !spec.Runtime.DockerOnly || c.Cfg.RuntimeName == "mock-container-runtime" {
+		return nil
+	}
+	if c.Cfg.RuntimeName != "docker-engine" || runtime.GOOS != "linux" ||
+		(spec.Runtime.Architecture != "" && spec.Runtime.Architecture != runtime.GOARCH) {
+		message := "このテンプレートには Linux の Docker ノードが必要です。"
+		if spec.Runtime.Architecture != "" {
+			message = "このテンプレートには Linux " + spec.Runtime.Architecture + " の Docker ノードが必要です。"
+		}
+		return domain.ErrConflict("TEMPLATE_RUNTIME_REQUIRED", message, nil)
+	}
+	return nil
 }
 
 func (c *Container) buildTunnelSpecs(ctx context.Context, ports []domain.ServerPort) ([]nodegateway.TunnelPortSpec, error) {

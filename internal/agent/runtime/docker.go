@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -192,20 +193,33 @@ func (d *DockerRuntime) RunInstaller(ctx context.Context, opts InstallOptions, o
 		envList = append(envList, k+"="+v)
 	}
 	name := containerNameFor(opts.ServerID) + "-install"
-	_ = d.deleteContainerByName(ctx, name)
+	if err := d.deleteContainerByName(ctx, name); err != nil {
+		return err
+	}
 
-	body, _ := json.Marshal(map[string]any{
+	hostConfig := map[string]any{
+		"Binds":       []string{opts.DataDir + ":/mnt/server"},
+		"CapDrop":     []string{"ALL"},
+		"SecurityOpt": []string{"no-new-privileges:true"},
+		"PidsLimit":   256,
+	}
+	config := map[string]any{
 		"Image":      opts.Image,
 		"WorkingDir": "/mnt/server",
 		"Env":        envList,
 		"Cmd":        []string{"/bin/sh", "-c", opts.Script},
-		"HostConfig": map[string]any{
-			"Binds":       []string{opts.DataDir + ":/mnt/server"},
-			"CapDrop":     []string{"ALL"},
-			"SecurityOpt": []string{"no-new-privileges:true"},
-			"PidsLimit":   256,
-		},
-	})
+		"HostConfig": hostConfig,
+	}
+	if opts.DockerOnly {
+		uid, gid := dockerGameUser()
+		config["User"] = "0:0"
+		config["Entrypoint"] = []string{"/bin/sh", "-c"}
+		config["Cmd"] = []string{`/bin/sh -c "$1" && chown -hR "$2" /mnt/server`, "proxpanel-install", opts.Script, fmt.Sprintf("%d:%d", uid, gid)}
+		// Native game packages can use the package manager and prepare their
+		// data directory. The game itself still runs as a non-root user.
+		hostConfig["CapAdd"] = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}
+	}
+	body, _ := json.Marshal(config)
 	cid, err := d.createContainer(ctx, name, body)
 	if err != nil {
 		return err
@@ -228,10 +242,15 @@ func (d *DockerRuntime) RunInstaller(ctx context.Context, opts InstallOptions, o
 		return err
 	}
 	defer wresp.Body.Close()
+	if wresp.StatusCode != http.StatusOK {
+		return fmt.Errorf("wait for installer: HTTP %d", wresp.StatusCode)
+	}
 	var waitRes struct {
 		StatusCode int `json:"StatusCode"`
 	}
-	_ = json.NewDecoder(wresp.Body).Decode(&waitRes)
+	if err := json.NewDecoder(wresp.Body).Decode(&waitRes); err != nil {
+		return err
+	}
 	if waitRes.StatusCode != 0 {
 		return fmt.Errorf("installer exited with code %d", waitRes.StatusCode)
 	}
@@ -245,7 +264,9 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 	_ = d.pullImage(ctx, opts.Image)
 
 	name := containerNameFor(opts.ServerID)
-	_ = d.deleteContainerByName(ctx, name)
+	if err := d.deleteContainerByName(ctx, name); err != nil {
+		return nil, err
+	}
 
 	envList := make([]string, 0, len(opts.EnvVars))
 	for k, v := range opts.EnvVars {
@@ -254,7 +275,7 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 	memBytes := int64(opts.MemoryLimitMB) * 1024 * 1024
 	nanoCPUs := int64(opts.CPULimitPercent) * 10_000_000
 
-	body, _ := json.Marshal(map[string]any{
+	config := map[string]any{
 		"Image":      opts.Image,
 		"User":       "1000:1000",
 		"WorkingDir": opts.Workdir,
@@ -281,7 +302,28 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 				"Config": map[string]string{"max-size": "20m", "max-file": "2"},
 			},
 		},
-	})
+	}
+	if opts.DockerOnly {
+		if len(opts.Command) == 0 || opts.Command[0] == "" {
+			return nil, fmt.Errorf("game startup command is empty")
+		}
+		uid, gid := dockerGameUser()
+		if os.Geteuid() == 0 {
+			// Settings may have been replaced by the panel since installation.
+			if err := filepath.WalkDir(opts.DataDir, func(name string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Lchown(name, uid, gid)
+			}); err != nil {
+				return nil, fmt.Errorf("prepare game file ownership: %w", err)
+			}
+		}
+		config["User"] = fmt.Sprintf("%d:%d", uid, gid)
+		config["Entrypoint"] = opts.Command[:1]
+		config["Cmd"] = append([]string{}, opts.Command[1:]...)
+	}
+	body, _ := json.Marshal(config)
 	cid, err := d.createContainer(ctx, name, body)
 	if err != nil {
 		return nil, err
@@ -311,6 +353,14 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 	go d.pollStatsAndWait(watchCtx, opts.ServerID, cid, memBytes, cb)
 
 	return &RunningInfo{ContainerID: cid, BridgeIP: bridgeIP}, nil
+}
+
+func dockerGameUser() (int, int) {
+	uid, gid := os.Geteuid(), os.Getegid()
+	if uid <= 0 {
+		return 1000, 1000
+	}
+	return uid, gid
 }
 
 func (d *DockerRuntime) pollStatsAndWait(ctx context.Context, serverID, cid string, memLimit int64, cb ContainerCallbacks) {

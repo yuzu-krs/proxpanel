@@ -137,6 +137,7 @@ export interface TemplateSpec {
     description: string;
     tags?: string[];
   };
+  runtime?: { docker_only?: boolean; architecture?: string };
   ports: TemplatePortSpec[];
   variables: TemplateVariable[];
 }

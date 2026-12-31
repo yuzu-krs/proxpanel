@@ -16,6 +16,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.dashboard-metrics .mantine-Badge-root,
+.dashboard-server-table .mantine-Badge-root {
+  width: max-content;
+  flex-shrink: 0;
+}
+
 .console-viewport {
   background-color: #0b0c0e;
   border: 1px solid #23262d;

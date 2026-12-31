@@ -256,14 +256,20 @@ export function DashboardView({
         <Paper px="md" py="sm">
           {proxlane.configured ? (
             <Group justify="space-between" align="center" wrap="wrap" gap="md">
-              <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="lg" style={{ flex: 1 }}>
+              <SimpleGrid
+                className="dashboard-metrics"
+                minColWidth="min(100%, 9rem)"
+                autoFlow="auto-fit"
+                spacing="md"
+                style={{ flex: '1 1 38rem', minWidth: 0 }}
+              >
                 {/* Col 1: Plan */}
-                <Box>
+                <Stack gap={6}>
                   <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
                     Proxlane {t.plan}
                   </Text>
-                  <Group gap={6} h={22} mt={4} wrap="nowrap">
-                    <Text className="mono-num" fw={700} size="sm" tt="uppercase" lh={1}>
+                  <Group gap={6}>
+                    <Text className="mono-num" fw={700} size="sm" tt="uppercase">
                       {proxlane.plan_name}
                     </Text>
                     <Badge
@@ -279,72 +285,78 @@ export function DashboardView({
                       </Badge>
                     )}
                   </Group>
-                  <Progress value={100} size={4} mt={6} color="teal" />
-                </Box>
+                  <Progress value={100} size={4} mt="auto" color="teal" />
+                </Stack>
 
                 {/* Col 2: Tunnel Usage */}
-                <Box>
+                <Stack gap={6}>
                   <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
                     {t.tunnelUsage}
                   </Text>
-                  <Group gap={6} h={22} mt={4} wrap="nowrap">
-                    <Text className="mono-num" size="sm" fw={700} lh={1}>
+                  <Group gap={6} align="baseline">
+                    <Text className="mono-num" size="sm" fw={700} style={{ whiteSpace: 'nowrap' }}>
                       {proxlane.used_tunnels_total} / {proxlane.max_tunnels}
                     </Text>
-                    <Text className="mono-num" size="xs" c="dimmed" lh={1} truncate>
-                      ({t.availableSlots} {proxlane.available_tunnels}
-                      {proxlane.external_active_tunnels > 0
-                        ? ` · ${tr(lang, '他', 'ext')} ${proxlane.external_active_tunnels}`
-                        : ''}
-                      )
+                    <Text className="mono-num" size="xs" c="dimmed">
+                      {t.availableSlots} {proxlane.available_tunnels}
                     </Text>
+                    {proxlane.external_active_tunnels > 0 && (
+                      <Text className="mono-num" size="xs" c="dimmed">
+                        {tr(lang, '外部', 'External')} {proxlane.external_active_tunnels}
+                      </Text>
+                    )}
                   </Group>
                   <Progress
                     value={slotPct}
                     size={4}
-                    mt={6}
+                    mt="auto"
                     color={proxlane.available_tunnels === 0 ? 'yellow' : 'teal'}
                   />
-                </Box>
+                </Stack>
 
                 {/* Col 3: Reserved Slots */}
-                <Box>
+                <Stack gap={6}>
                   <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
                     {t.reservedSlots}
                   </Text>
-                  <Group gap={4} h={22} mt={4} wrap="nowrap">
-                    <Text className="mono-num" fw={700} size="xs" lh={1} truncate>
-                      HTTP {proxlane.assigned_reserved_http}/{proxlane.max_reserved_http} · TCP{' '}
-                      {proxlane.assigned_reserved_tcp}/{proxlane.max_reserved_tcp} · UDP{' '}
-                      {proxlane.assigned_reserved_udp}/{proxlane.max_reserved_udp}
-                    </Text>
+                  <Group gap="xs">
+                    {[
+                      ['HTTP', proxlane.assigned_reserved_http, proxlane.max_reserved_http],
+                      ['TCP', proxlane.assigned_reserved_tcp, proxlane.max_reserved_tcp],
+                      ['UDP', proxlane.assigned_reserved_udp, proxlane.max_reserved_udp],
+                    ].map(([protocol, used, limit]) => (
+                      <Text key={protocol} className="mono-num" fw={700} size="xs" style={{ whiteSpace: 'nowrap' }}>
+                        {protocol} {used}/{limit}
+                      </Text>
+                    ))}
                   </Group>
-                  <Progress value={resPct} size={4} mt={6} color="teal" />
-                </Box>
+                  <Progress value={resPct} size={4} mt="auto" color="teal" />
+                </Stack>
 
                 {/* Col 4: Monthly Bandwidth */}
-                <Box>
+                <Stack gap={6}>
                   <Text size="xs" c="dimmed" tt="uppercase" fw={600} lh={1.2}>
                     {t.bandwidth}
                   </Text>
-                  <Group gap={6} h={22} mt={4} wrap="nowrap">
-                    <Text className="mono-num" size="sm" fw={700} lh={1} truncate>
-                      {formatBytes(proxlane.bandwidth_used_bytes)} /{' '}
-                      {formatBytes(proxlane.bandwidth_limit_bytes)}
+                  <Group gap={6}>
+                    <Text className="mono-num" size="sm" fw={700} style={{ whiteSpace: 'nowrap' }}>
+                      {formatBytes(proxlane.bandwidth_used_bytes)}
+                    </Text>
+                    <Text className="mono-num" size="sm" fw={700} style={{ whiteSpace: 'nowrap' }}>
+                      / {formatBytes(proxlane.bandwidth_limit_bytes)}
                     </Text>
                   </Group>
                   <Progress
                     value={bwPct}
                     size={4}
-                    mt={6}
+                    mt="auto"
                     color={bwPct >= 80 ? 'yellow' : 'teal'}
                   />
-                </Box>
+                </Stack>
               </SimpleGrid>
 
               {isAdmin && (
-                <Group gap={6} wrap="nowrap">
-                  <Divider orientation="vertical" h={34} mr={4} visibleFrom="md" />
+                <Group gap={6} justify="flex-end" ml="auto">
                   {proxlane.external_api_tunnel?.enabled && (
                     <Group gap={4} wrap="nowrap" visibleFrom="lg">
                       <Badge
@@ -518,16 +530,16 @@ export function DashboardView({
         </Paper>
       ) : (
         <Paper p={0} style={{ overflow: 'hidden' }}>
-          <Table.ScrollContainer minWidth={780}>
-            <Table>
+          <Table.ScrollContainer minWidth={780} scrollAreaProps={{ type: 'auto', offsetScrollbars: 'present', scrollbars: 'x' }}>
+            <Table className="dashboard-server-table">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{tr(lang, 'サーバー', 'INSTANCE')}</Table.Th>
                   <Table.Th>{tr(lang, '状態', 'STATE')}</Table.Th>
                   <Table.Th>{tr(lang, 'Proxlane 公開アドレス', 'PROXLANE ENDPOINT')}</Table.Th>
-                  <Table.Th w={140}>CPU</Table.Th>
-                  <Table.Th w={160}>{tr(lang, 'メモリ', 'MEMORY')}</Table.Th>
-                  <Table.Th ta="right" w={120}>
+                  <Table.Th w="14%">CPU</Table.Th>
+                  <Table.Th w="15%">{tr(lang, 'メモリ', 'MEMORY')}</Table.Th>
+                  <Table.Th ta="right" w="1%" style={{ whiteSpace: 'nowrap' }}>
                     {tr(lang, '電源操作', 'POWER')}
                   </Table.Th>
                 </Table.Tr>
@@ -549,10 +561,10 @@ export function DashboardView({
                       style={{ cursor: 'pointer' }}
                     >
                       <Table.Td>
-                        <Text fw={600} size="sm">
+                        <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
                           {srv.name}
                         </Text>
-                        <Text size="xs" c="dimmed" className="mono-num">
+                        <Text size="xs" c="dimmed" className="mono-num" style={{ overflowWrap: 'anywhere' }}>
                           {srv.template_slug}
                         </Text>
                       </Table.Td>
@@ -567,7 +579,7 @@ export function DashboardView({
 
                       <Table.Td onClick={(e) => e.stopPropagation()}>
                         {p ? (
-                          <Group gap="xs" wrap="nowrap">
+                          <Group gap="xs">
                             <Switch
                               size="xs"
                               checked={p.tunnel_enabled}
@@ -575,21 +587,23 @@ export function DashboardView({
                             />
                             {p.tunnel_enabled ? (
                               <>
-                                <Text size="xs" className="mono-num" fw={500}>
-                                  {p.public_address ||
-                                    tr(lang, '起動時に割当...', 'allocating on boot...')}
-                                </Text>
-                                {p.public_address && (
-                                  <CopyButton value={p.public_address} timeout={1400}>
-                                    {({ copied, copy }) => (
-                                      <Tooltip label={copied ? t.copied : t.copy} withArrow>
-                                        <ActionIcon size="xs" variant="subtle" onClick={copy}>
-                                          {copied ? <Check size={12} /> : <Copy size={12} />}
-                                        </ActionIcon>
-                                      </Tooltip>
-                                    )}
-                                  </CopyButton>
-                                )}
+                                <Group gap={4} wrap="nowrap" maw="100%">
+                                  <Text size="xs" className="mono-num" fw={500} style={{ overflowWrap: 'anywhere' }}>
+                                    {p.public_address ||
+                                      tr(lang, '起動時に割当...', 'allocating on boot...')}
+                                  </Text>
+                                  {p.public_address && (
+                                    <CopyButton value={p.public_address} timeout={1400}>
+                                      {({ copied, copy }) => (
+                                        <Tooltip label={copied ? t.copied : t.copy} withArrow>
+                                          <ActionIcon size="xs" variant="subtle" onClick={copy} style={{ flexShrink: 0 }}>
+                                            {copied ? <Check size={12} /> : <Copy size={12} />}
+                                          </ActionIcon>
+                                        </Tooltip>
+                                      )}
+                                    </CopyButton>
+                                  )}
+                                </Group>
                                 <TunnelStatusTag status={p.tunnel_status} lang={lang} />
                               </>
                             ) : (
@@ -606,14 +620,14 @@ export function DashboardView({
                       </Table.Td>
 
                       <Table.Td>
-                        <Text size="xs" className="mono-num" mb={3}>
+                        <Text size="xs" className="mono-num" mb={3} style={{ whiteSpace: 'nowrap' }}>
                           {cpu.toFixed(1)}% / {srv.cpu_limit_percent}%
                         </Text>
                         <Progress value={cpuBar} size={4} color="teal" />
                       </Table.Td>
 
                       <Table.Td>
-                        <Text size="xs" className="mono-num" mb={3}>
+                        <Text size="xs" className="mono-num" mb={3} style={{ whiteSpace: 'nowrap' }}>
                           {formatBytes(memBytes)} / {srv.memory_limit_mb}M
                         </Text>
                         <Progress value={memBar} size={4} color="teal" />

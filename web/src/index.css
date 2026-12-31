@@ -22,6 +22,75 @@ body {
   flex-shrink: 0;
 }
 
+.dashboard-server-list {
+  container-type: inline-size;
+}
+
+.dashboard-server-field-label {
+  display: none;
+}
+
+.dashboard-server-resource-value {
+  white-space: nowrap;
+}
+
+@container (width < 48.75rem) {
+  .dashboard-server-table,
+  .dashboard-server-table tbody {
+    display: block;
+  }
+
+  .dashboard-server-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dashboard-server-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+    padding: var(--mantine-spacing-sm);
+  }
+
+  .dashboard-server-table td {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .dashboard-server-status {
+    justify-self: end;
+  }
+
+  .dashboard-server-endpoint,
+  .dashboard-server-power {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-server-power {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--mantine-spacing-xs);
+  }
+
+  .dashboard-server-power .mantine-ActionIcon-root {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+
+  .dashboard-server-field-label {
+    display: block;
+  }
+
+  .dashboard-server-resource-value {
+    white-space: normal;
+  }
+}
+
 .console-viewport {
   background-color: #0b0c0e;
   border: 1px solid #23262d;

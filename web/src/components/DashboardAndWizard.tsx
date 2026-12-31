@@ -26,6 +26,7 @@ import {
   Text,
   TextInput,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
 import {
   Activity,
@@ -123,6 +124,9 @@ export function DashboardView({
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const t = dict[lang];
+  const endpointLabel = tr(lang, 'Proxlane 公開アドレス', 'PROXLANE ENDPOINT');
+  const memoryLabel = tr(lang, 'メモリ', 'MEMORY');
+  const powerLabel = tr(lang, '電源操作', 'POWER');
   const isAdmin = user.global_role === 'admin';
   const [syncing, setSyncing] = useState(false);
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
@@ -529,156 +533,180 @@ export function DashboardView({
           )}
         </Paper>
       ) : (
-        <Paper p={0} style={{ overflow: 'hidden' }}>
-          <Table.ScrollContainer minWidth={780} scrollAreaProps={{ type: 'auto', offsetScrollbars: 'present', scrollbars: 'x' }}>
-            <Table className="dashboard-server-table">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{tr(lang, 'サーバー', 'INSTANCE')}</Table.Th>
-                  <Table.Th>{tr(lang, '状態', 'STATE')}</Table.Th>
-                  <Table.Th>{tr(lang, 'Proxlane 公開アドレス', 'PROXLANE ENDPOINT')}</Table.Th>
-                  <Table.Th w="14%">CPU</Table.Th>
-                  <Table.Th w="15%">{tr(lang, 'メモリ', 'MEMORY')}</Table.Th>
-                  <Table.Th ta="right" w="1%" style={{ whiteSpace: 'nowrap' }}>
-                    {tr(lang, '電源操作', 'POWER')}
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {servers.map((srv) => {
-                  const p = srv.ports.find((x) => x.is_primary) || srv.ports[0];
-                  const cpu = srv.status === 'running' ? srv.stats?.cpu_percent || 0 : 0;
-                  const cpuBar = Math.min(100, (cpu / Math.max(100, srv.cpu_limit_percent)) * 100);
-                  const memBytes = srv.status === 'running' ? srv.stats?.memory_bytes || 0 : 0;
-                  const memLimitBytes = srv.memory_limit_mb * 1024 * 1024;
-                  const memBar =
-                    memLimitBytes > 0 ? Math.min(100, (memBytes / memLimitBytes) * 100) : 0;
+        <Paper p={0} className="dashboard-server-list">
+          <Table role="table" className="dashboard-server-table">
+            <Table.Thead role="rowgroup">
+              <Table.Tr role="row">
+                <Table.Th scope="col" role="columnheader">{tr(lang, 'サーバー', 'INSTANCE')}</Table.Th>
+                <Table.Th scope="col" role="columnheader">{tr(lang, '状態', 'STATE')}</Table.Th>
+                <Table.Th scope="col" role="columnheader">{endpointLabel}</Table.Th>
+                <Table.Th scope="col" role="columnheader" w="14%">CPU</Table.Th>
+                <Table.Th scope="col" role="columnheader" w="15%">{memoryLabel}</Table.Th>
+                <Table.Th scope="col" role="columnheader" ta="right" w="1%" style={{ whiteSpace: 'nowrap' }}>
+                  {powerLabel}
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody role="rowgroup">
+              {servers.map((srv) => {
+                const p = srv.ports.find((x) => x.is_primary) || srv.ports[0];
+                const cpu = srv.status === 'running' ? srv.stats?.cpu_percent || 0 : 0;
+                const cpuBar = Math.min(100, (cpu / Math.max(100, srv.cpu_limit_percent)) * 100);
+                const memBytes = srv.status === 'running' ? srv.stats?.memory_bytes || 0 : 0;
+                const memLimitBytes = srv.memory_limit_mb * 1024 * 1024;
+                const memBar =
+                  memLimitBytes > 0 ? Math.min(100, (memBytes / memLimitBytes) * 100) : 0;
 
-                  return (
-                    <Table.Tr
-                      key={srv.id}
-                      onClick={() => onSelectServer(srv.id)}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <Table.Td>
-                        <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                return (
+                  <Table.Tr
+                    role="row"
+                    key={srv.id}
+                    onClick={() => onSelectServer(srv.id)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <Table.Td role="cell">
+                      <UnstyledButton
+                        type="button"
+                        w="100%"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSelectServer(srv.id);
+                        }}
+                      >
+                        <Text component="span" display="block" fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
                           {srv.name}
                         </Text>
-                        <Text size="xs" c="dimmed" className="mono-num" style={{ overflowWrap: 'anywhere' }}>
-                          {srv.template_slug}
-                        </Text>
-                      </Table.Td>
+                      </UnstyledButton>
+                      <Text size="xs" c="dimmed" className="mono-num" style={{ overflowWrap: 'anywhere' }}>
+                        {srv.template_slug}
+                      </Text>
+                    </Table.Td>
 
-                      <Table.Td>
-                        <StatusIndicator
-                          status={srv.status}
-                          suspended={srv.is_suspended}
-                          lang={lang}
-                        />
-                      </Table.Td>
+                    <Table.Td role="cell" className="dashboard-server-status">
+                      <StatusIndicator
+                        status={srv.status}
+                        suspended={srv.is_suspended}
+                        lang={lang}
+                      />
+                    </Table.Td>
 
-                      <Table.Td onClick={(e) => e.stopPropagation()}>
-                        {p ? (
-                          <Group gap="xs">
-                            <Switch
-                              size="xs"
-                              checked={p.tunnel_enabled}
-                              onChange={(ev) => togglePrimaryTunnel(srv, ev.currentTarget.checked)}
-                            />
-                            {p.tunnel_enabled ? (
-                              <>
-                                <Group gap={4} wrap="nowrap" maw="100%">
-                                  <Text size="xs" className="mono-num" fw={500} style={{ overflowWrap: 'anywhere' }}>
-                                    {p.public_address ||
-                                      tr(lang, '起動時に割当...', 'allocating on boot...')}
-                                  </Text>
-                                  {p.public_address && (
-                                    <CopyButton value={p.public_address} timeout={1400}>
-                                      {({ copied, copy }) => (
-                                        <Tooltip label={copied ? t.copied : t.copy} withArrow>
-                                          <ActionIcon size="xs" variant="subtle" onClick={copy} style={{ flexShrink: 0 }}>
-                                            {copied ? <Check size={12} /> : <Copy size={12} />}
-                                          </ActionIcon>
-                                        </Tooltip>
-                                      )}
-                                    </CopyButton>
-                                  )}
-                                </Group>
-                                <TunnelStatusTag status={p.tunnel_status} lang={lang} />
-                              </>
-                            ) : (
-                              <Text size="xs" c="dimmed">
-                                {tr(lang, '公開 OFF', 'Tunnel OFF')}
-                              </Text>
-                            )}
-                          </Group>
-                        ) : (
-                          <Text size="xs" c="dimmed">
-                            -
-                          </Text>
-                        )}
-                      </Table.Td>
-
-                      <Table.Td>
-                        <Text size="xs" className="mono-num" mb={3} style={{ whiteSpace: 'nowrap' }}>
-                          {cpu.toFixed(1)}% / {srv.cpu_limit_percent}%
-                        </Text>
-                        <Progress value={cpuBar} size={4} color="teal" />
-                      </Table.Td>
-
-                      <Table.Td>
-                        <Text size="xs" className="mono-num" mb={3} style={{ whiteSpace: 'nowrap' }}>
-                          {formatBytes(memBytes)} / {srv.memory_limit_mb}M
-                        </Text>
-                        <Progress value={memBar} size={4} color="teal" />
-                      </Table.Td>
-
-                      <Table.Td ta="right" onClick={(e) => e.stopPropagation()}>
-                        <Group gap={4} justify="flex-end" wrap="nowrap">
-                          <Tooltip label={t.start}>
-                            <ActionIcon
-                              size="sm"
-                              color="teal"
-                              variant="light"
-                              disabled={
-                                srv.is_suspended ||
-                                srv.status === 'running' ||
-                                srv.status === 'starting'
-                              }
-                              onClick={(e) => quickPower(e, srv, 'start')}
-                            >
-                              <Play size={13} />
-                            </ActionIcon>
-                          </Tooltip>
-                          <Tooltip label={t.restart}>
-                            <ActionIcon
-                              size="sm"
-                              variant="default"
-                              disabled={srv.is_suspended || srv.status === 'stopped'}
-                              onClick={(e) => quickPower(e, srv, 'restart')}
-                            >
-                              <RotateCw size={13} />
-                            </ActionIcon>
-                          </Tooltip>
-                          <Tooltip label={t.stop}>
-                            <ActionIcon
-                              size="sm"
-                              color="red"
-                              variant="light"
-                              disabled={srv.status === 'stopped'}
-                              onClick={(e) => quickPower(e, srv, 'stop')}
-                            >
-                              <Square size={13} />
-                            </ActionIcon>
-                          </Tooltip>
+                    <Table.Td role="cell" className="dashboard-server-endpoint" onClick={(e) => e.stopPropagation()}>
+                      <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed" mb={4}>
+                        {endpointLabel}
+                      </Text>
+                      {p ? (
+                        <Group gap="xs">
+                          <Switch
+                            size="xs"
+                            aria-label={tr(lang, '外部公開', 'Public tunnel')}
+                            checked={p.tunnel_enabled}
+                            onChange={(ev) => togglePrimaryTunnel(srv, ev.currentTarget.checked)}
+                          />
+                          {p.tunnel_enabled ? (
+                            <>
+                              <Group gap={4} wrap="nowrap" maw="100%">
+                                <Text size="xs" className="mono-num" fw={500} style={{ overflowWrap: 'anywhere' }}>
+                                  {p.public_address ||
+                                    tr(lang, '起動時に割当...', 'allocating on boot...')}
+                                </Text>
+                                {p.public_address && (
+                                  <CopyButton value={p.public_address} timeout={1400}>
+                                    {({ copied, copy }) => (
+                                      <Tooltip label={copied ? t.copied : t.copy} withArrow>
+                                        <ActionIcon size="xs" variant="subtle" aria-label={t.copy} onClick={copy} style={{ flexShrink: 0 }}>
+                                          {copied ? <Check size={12} /> : <Copy size={12} />}
+                                        </ActionIcon>
+                                      </Tooltip>
+                                    )}
+                                  </CopyButton>
+                                )}
+                              </Group>
+                              <TunnelStatusTag status={p.tunnel_status} lang={lang} />
+                            </>
+                          ) : (
+                            <Text size="xs" c="dimmed">
+                              {tr(lang, '公開 OFF', 'Tunnel OFF')}
+                            </Text>
+                          )}
                         </Group>
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+                      ) : (
+                        <Text size="xs" c="dimmed">
+                          -
+                        </Text>
+                      )}
+                    </Table.Td>
+
+                    <Table.Td role="cell">
+                      <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed" mb={4}>
+                        CPU
+                      </Text>
+                      <Text size="xs" className="mono-num dashboard-server-resource-value" mb={3}>
+                        {cpu.toFixed(1)}% / {srv.cpu_limit_percent}%
+                      </Text>
+                      <Progress value={cpuBar} size={4} color="teal" />
+                    </Table.Td>
+
+                    <Table.Td role="cell">
+                      <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed" mb={4}>
+                        {memoryLabel}
+                      </Text>
+                      <Text size="xs" className="mono-num dashboard-server-resource-value" mb={3}>
+                        {formatBytes(memBytes)} / {srv.memory_limit_mb}M
+                      </Text>
+                      <Progress value={memBar} size={4} color="teal" />
+                    </Table.Td>
+
+                    <Table.Td role="cell" className="dashboard-server-power" ta="right" onClick={(e) => e.stopPropagation()}>
+                      <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed">
+                        {powerLabel}
+                      </Text>
+                      <Group gap={4} justify="flex-end" wrap="nowrap">
+                        <Tooltip label={t.start}>
+                          <ActionIcon
+                            aria-label={t.start}
+                            size="sm"
+                            color="teal"
+                            variant="light"
+                            disabled={
+                              srv.is_suspended ||
+                              srv.status === 'running' ||
+                              srv.status === 'starting'
+                            }
+                            onClick={(e) => quickPower(e, srv, 'start')}
+                          >
+                            <Play size={13} />
+                          </ActionIcon>
+                        </Tooltip>
+                        <Tooltip label={t.restart}>
+                          <ActionIcon
+                            aria-label={t.restart}
+                            size="sm"
+                            variant="default"
+                            disabled={srv.is_suspended || srv.status === 'stopped'}
+                            onClick={(e) => quickPower(e, srv, 'restart')}
+                          >
+                            <RotateCw size={13} />
+                          </ActionIcon>
+                        </Tooltip>
+                        <Tooltip label={t.stop}>
+                          <ActionIcon
+                            aria-label={t.stop}
+                            size="sm"
+                            color="red"
+                            variant="light"
+                            disabled={srv.status === 'stopped'}
+                            onClick={(e) => quickPower(e, srv, 'stop')}
+                          >
+                            <Square size={13} />
+                          </ActionIcon>
+                        </Tooltip>
+                      </Group>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
         </Paper>
       )}
       {confirmModal}

@@ -29,7 +29,6 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import {
-  Activity,
   AlertTriangle,
   Check,
   Copy,
@@ -45,7 +44,6 @@ import {
 import { apiFetch } from '../api';
 import {
   GameTemplate,
-  ProxlaneDoctorReport,
   ProxlaneOverview,
   Server,
   User,
@@ -733,8 +731,6 @@ export function ProxlaneSettingsModal({
   const [resProto, setResProto] = useState<'http' | 'tcp' | 'udp'>('tcp');
   const [resSub, setResSub] = useState('');
   const [saving, setSaving] = useState(false);
-  const [doctor, setDoctor] = useState<ProxlaneDoctorReport | null>(null);
-  const [runningDoctor, setRunningDoctor] = useState(false);
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   const extTunnel = proxlane?.external_api_tunnel;
@@ -860,56 +856,32 @@ export function ProxlaneSettingsModal({
               )}
             </Group>
 
-            <Group gap={6}>
+            {proxlane?.configured && (
               <Button
                 size="compact-xs"
-                variant="default"
-                leftSection={<Activity size={12} />}
-                loading={runningDoctor}
-                onClick={async () => {
-                  setRunningDoctor(true);
-                  try {
-                    const rep = await apiFetch<ProxlaneDoctorReport>(
-                      '/api/v1/admin/proxlane/doctor',
-                      { method: 'POST' }
-                    );
-                    setDoctor(rep);
-                  } catch (ex: any) {
-                    notify(ex.message, true);
-                  } finally {
-                    setRunningDoctor(false);
-                  }
-                }}
+                color="red"
+                variant="outline"
+                onClick={() =>
+                  askConfirm({
+                    title: tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane Account?'),
+                    message: tr(
+                      lang,
+                      '登録済みの Automation Token を削除し、稼働中の Proxlane トンネルを停止します。',
+                      'Remove the registered Automation Token and stop active Proxlane tunnels?'
+                    ),
+                    confirmLabel: tr(lang, '連携を解除する', 'Unlink Token'),
+                    color: 'red',
+                    onConfirm: async () => {
+                      await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
+                      onRefresh();
+                      notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
+                    },
+                  })
+                }
               >
-                {tr(lang, '接続診断 (Doctor)', 'Run Doctor')}
+                {tr(lang, '連携解除', 'Unlink')}
               </Button>
-              {proxlane?.configured && (
-                <Button
-                  size="compact-xs"
-                  color="red"
-                  variant="outline"
-                  onClick={() =>
-                    askConfirm({
-                      title: tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane Account?'),
-                      message: tr(
-                        lang,
-                        '登録済みの Automation Token を削除し、稼働中の Proxlane トンネルを停止します。',
-                        'Remove the registered Automation Token and stop active Proxlane tunnels?'
-                      ),
-                      confirmLabel: tr(lang, '連携を解除する', 'Unlink Token'),
-                      color: 'red',
-                      onConfirm: async () => {
-                        await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
-                        onRefresh();
-                        notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
-                      },
-                    })
-                  }
-                >
-                  {tr(lang, '連携解除', 'Unlink')}
-                </Button>
-              )}
-            </Group>
+            )}
           </Group>
 
           <form onSubmit={saveToken}>
@@ -953,63 +925,6 @@ export function ProxlaneSettingsModal({
             </Group>
           )}
         </Paper>
-
-        {/* Optional Doctor Output */}
-        {doctor && (
-          <Paper p="sm">
-            <Group justify="space-between" mb="xs">
-              <Group gap="xs">
-                <Text size="xs" fw={700} tt="uppercase">
-                  {tr(lang, 'Proxlane 接続診断結果', 'DOCTOR DIAGNOSTICS')}
-                </Text>
-                <Badge
-                  color={
-                    doctor.summary_status === 'healthy'
-                      ? 'teal'
-                      : doctor.summary_status === 'warning'
-                        ? 'yellow'
-                        : 'red'
-                  }
-                  variant="outline"
-                >
-                  {doctor.summary_status.toUpperCase()}
-                </Badge>
-              </Group>
-              <Button size="compact-xs" variant="subtle" onClick={() => setDoctor(null)}>
-                {tr(lang, '閉じる', 'Close')}
-              </Button>
-            </Group>
-            <Table>
-              <Table.Tbody>
-                {doctor.checks.map((chk) => (
-                  <Table.Tr key={chk.name}>
-                    <Table.Td w={80}>
-                      <Badge
-                        size="xs"
-                        color={
-                          chk.status === 'pass' ? 'teal' : chk.status === 'warn' ? 'yellow' : 'red'
-                        }
-                        variant="outline"
-                      >
-                        {chk.status.toUpperCase()}
-                      </Badge>
-                    </Table.Td>
-                    <Table.Td w={210}>
-                      <Text size="xs" fw={600}>
-                        {chk.name}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="xs" className="mono-num" c="dimmed">
-                        {chk.detail}
-                      </Text>
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Paper>
-        )}
 
         {/* 2. Control-Plane Proxlane HTTP Exposure (3 Modes: Off / External API :8081 / Full Panel :8080) */}
         {proxlane?.configured && (

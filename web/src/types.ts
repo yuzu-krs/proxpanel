@@ -57,22 +57,6 @@ export interface ActiveTunnelSession {
   error_message?: string;
 }
 
-export interface ProxlaneDoctorReport {
-  checked_at: string;
-  cli_detected: boolean;
-  cli_version: string;
-  token_configured: boolean;
-  api_reachable: boolean;
-  api_latency_ms: number;
-  plan_name: string;
-  quota_healthy: boolean;
-  bandwidth_healthy: boolean;
-  external_api_listen: string;
-  external_api_tunnel_status: string;
-  summary_status: 'healthy' | 'warning' | 'error';
-  checks: { name: string; status: 'pass' | 'warn' | 'fail'; detail: string }[];
-}
-
 export interface ProxlaneOverview {
   configured: boolean;
   token_masked?: string;

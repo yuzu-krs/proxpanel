@@ -23,7 +23,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Bell, Check, Copy, FileCode, Globe, KeyRound, Send, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, FileCode, Globe, KeyRound, Send, Settings, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
@@ -35,7 +35,7 @@ import {
   WebhookDelivery,
   WebhookEndpoint,
 } from '../types';
-import { formatDateTime, Lang, tr } from '../i18n';
+import { dict, formatDateTime, Lang, tr } from '../i18n';
 import { IntegrationTab, integrationTabLabel } from '../navigation';
 import { useConfirmDialog } from './ConfirmModal';
 import { TunnelStatusTag } from './DashboardAndWizard';
@@ -46,10 +46,12 @@ export function UsersAdminView({
   currentUser,
   lang = 'ja',
   notify,
+  onOpenSettings,
 }: {
-  currentUser?: User | null;
+  currentUser: User;
   lang?: Lang;
   notify: (msg: string, isErr?: boolean) => void;
+  onOpenSettings: () => void;
 }) {
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
   const [users, setUsers] = useState<User[]>([]);
@@ -211,19 +213,17 @@ export function UsersAdminView({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {users.length === 0 && !usersError && (
+            {users.length === 0 && usersLoading && (
               <Table.Tr>
                 <Table.Td colSpan={5} ta="center" py="md">
                   <Text role="status" size="sm" c="dimmed">
-                    {usersLoading
-                      ? tr(lang, 'ユーザーを読み込んでいます…', 'Loading users…')
-                      : tr(lang, 'ユーザーがいません', 'No users found')}
+                    {tr(lang, 'ユーザーを読み込んでいます…', 'Loading users…')}
                   </Text>
                 </Table.Td>
               </Table.Tr>
             )}
-            {users.map((u) => {
-              const isSelf = Boolean(currentUser && currentUser.id === u.id);
+            {[currentUser, ...users.filter((u) => u.id !== currentUser.id)].map((u) => {
+              const isSelf = currentUser.id === u.id;
               return (
                 <Table.Tr key={u.id}>
                   <Table.Td>
@@ -257,116 +257,119 @@ export function UsersAdminView({
                     </Badge>
                   </Table.Td>
                   <Table.Td ta="right">
-                    <Group gap={6} justify="flex-end">
-                      <Button
-                        size="compact-xs"
-                        variant="default"
-                        disabled={isSelf}
-                        onClick={() => {
-                          const nextRole = u.global_role === 'admin' ? 'user' : 'admin';
-                          askConfirm({
-                            title: tr(lang, 'ユーザー権限を変更しますか？', 'Change User Role?'),
-                            message: tr(
-                              lang,
-                              `@${u.username} のグローバル権限を「${u.global_role.toUpperCase()}」から「${nextRole.toUpperCase()}」へ変更します。`,
-                              `Change @${u.username}'s global role from ${u.global_role.toUpperCase()} to ${nextRole.toUpperCase()}?`
-                            ),
-                            confirmLabel: tr(lang, '権限を変更する', 'Change Role'),
-                            color: 'yellow',
-                            onConfirm: async () => {
+                    {isSelf ? (
+                      <Button size="compact-xs" variant="default" leftSection={<Settings size={13} />} onClick={onOpenSettings}>
+                        {dict[lang].accountSettings}
+                      </Button>
+                    ) : (
+                      <Group gap={6} justify="flex-end">
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          onClick={() => {
+                            const nextRole = u.global_role === 'admin' ? 'user' : 'admin';
+                            askConfirm({
+                              title: tr(lang, 'ユーザー権限を変更しますか？', 'Change User Role?'),
+                              message: tr(
+                                lang,
+                                `@${u.username} のグローバル権限を「${u.global_role.toUpperCase()}」から「${nextRole.toUpperCase()}」へ変更します。`,
+                                `Change @${u.username}'s global role from ${u.global_role.toUpperCase()} to ${nextRole.toUpperCase()}?`
+                              ),
+                              confirmLabel: tr(lang, '権限を変更する', 'Change Role'),
+                              color: 'yellow',
+                              onConfirm: async () => {
+                                try {
+                                  await apiFetch(`/api/v1/admin/users/${u.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({ global_role: nextRole }),
+                                  });
+                                  load();
+                                  notify(tr(lang, 'ユーザー権限を更新しました', 'User role updated'));
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            });
+                          }}
+                        >
+                          {tr(lang, '権限切替', 'Toggle Role')}
+                        </Button>
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          onClick={() => {
+                            const run = async () => {
                               try {
                                 await apiFetch(`/api/v1/admin/users/${u.id}`, {
                                   method: 'PATCH',
-                                  body: JSON.stringify({ global_role: nextRole }),
+                                  body: JSON.stringify({ is_active: !u.is_active }),
                                 });
                                 load();
-                                notify(tr(lang, 'ユーザー権限を更新しました', 'User role updated'));
+                                notify(
+                                  u.is_active
+                                    ? tr(lang, 'ユーザーを停止しました', 'User disabled')
+                                    : tr(lang, 'ユーザーを有効化しました', 'User enabled')
+                                );
                               } catch (ex: any) {
                                 notify(ex.message, true);
                               }
-                            },
-                          });
-                        }}
-                      >
-                        {tr(lang, '権限切替', 'Toggle Role')}
-                      </Button>
-                      <Button
-                        size="compact-xs"
-                        variant="default"
-                        disabled={isSelf}
-                        onClick={() => {
-                          const run = async () => {
-                            try {
-                              await apiFetch(`/api/v1/admin/users/${u.id}`, {
-                                method: 'PATCH',
-                                body: JSON.stringify({ is_active: !u.is_active }),
-                              });
-                              load();
-                              notify(
-                                u.is_active
-                                  ? tr(lang, 'ユーザーを停止しました', 'User disabled')
-                                  : tr(lang, 'ユーザーを有効化しました', 'User enabled')
-                              );
-                            } catch (ex: any) {
-                              notify(ex.message, true);
-                            }
-                          };
-                          askConfirm({
-                            title: u.is_active
-                              ? tr(lang, 'ユーザーを停止しますか？', 'Disable User Account?')
-                              : tr(lang, 'ユーザーを有効化しますか？', 'Re-enable User Account?'),
-                            message: u.is_active
-                              ? tr(
-                                  lang,
-                                  `@${u.username} のアカウントを停止すると、このユーザーはパネルへログインできなくなります。`,
-                                  `Disabling @${u.username} will prevent them from signing in to Proxpanel.`
-                                )
-                              : tr(
-                                  lang,
-                                  `停止中のユーザー @${u.username} のログインを再び許可します。`,
-                                  `Re-enable @${u.username} and allow them to sign in again?`
-                                ),
-                            confirmLabel: u.is_active
-                              ? tr(lang, '停止する', 'Disable User')
-                              : tr(lang, '有効化する', 'Enable User'),
-                            color: u.is_active ? 'yellow' : 'teal',
-                            onConfirm: run,
-                          });
-                        }}
-                      >
-                        {u.is_active ? tr(lang, '停止', 'Disable') : tr(lang, '有効化', 'Enable')}
-                      </Button>
-                      <ActionIcon
-                        size="sm"
-                        color="red"
-                        variant="subtle"
-                        aria-label={tr(lang, `@${u.username} を削除`, `Delete @${u.username}`)}
-                        disabled={isSelf}
-                        onClick={() =>
-                          askConfirm({
-                            title: tr(lang, 'ユーザーを削除しますか？', 'Delete User?'),
-                            message: tr(
-                              lang,
-                              `@${u.username} (${u.email}) を完全に削除します。この操作は取り消せません。`,
-                              `Permanently delete user @${u.username} (${u.email})? This action cannot be undone.`
-                            ),
-                            confirmLabel: tr(lang, '削除する', 'Delete User'),
-                            color: 'red',
-                            onConfirm: async () => {
-                              try {
-                                await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
-                                load();
-                                notify(tr(lang, 'ユーザーを削除しました', 'User deleted'));
-                              } catch (ex: any) {
-                                notify(ex.message, true);
-                              }
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 size={13} />
-                      </ActionIcon>
-                    </Group>
+                            };
+                            askConfirm({
+                              title: u.is_active
+                                ? tr(lang, 'ユーザーを停止しますか？', 'Disable User Account?')
+                                : tr(lang, 'ユーザーを有効化しますか？', 'Re-enable User Account?'),
+                              message: u.is_active
+                                ? tr(
+                                    lang,
+                                    `@${u.username} のアカウントを停止すると、このユーザーはパネルへログインできなくなります。`,
+                                    `Disabling @${u.username} will prevent them from signing in to Proxpanel.`
+                                  )
+                                : tr(
+                                    lang,
+                                    `停止中のユーザー @${u.username} のログインを再び許可します。`,
+                                    `Re-enable @${u.username} and allow them to sign in again?`
+                                  ),
+                              confirmLabel: u.is_active
+                                ? tr(lang, '停止する', 'Disable User')
+                                : tr(lang, '有効化する', 'Enable User'),
+                              color: u.is_active ? 'yellow' : 'teal',
+                              onConfirm: run,
+                            });
+                          }}
+                        >
+                          {u.is_active ? tr(lang, '停止', 'Disable') : tr(lang, '有効化', 'Enable')}
+                        </Button>
+                        <ActionIcon
+                          size="sm"
+                          color="red"
+                          variant="subtle"
+                          aria-label={tr(lang, `@${u.username} を削除`, `Delete @${u.username}`)}
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(lang, 'ユーザーを削除しますか？', 'Delete User?'),
+                              message: tr(
+                                lang,
+                                `@${u.username} (${u.email}) を完全に削除します。この操作は取り消せません。`,
+                                `Permanently delete user @${u.username} (${u.email})? This action cannot be undone.`
+                              ),
+                              confirmLabel: tr(lang, '削除する', 'Delete User'),
+                              color: 'red',
+                              onConfirm: async () => {
+                                try {
+                                  await apiFetch(`/api/v1/admin/users/${u.id}`, { method: 'DELETE' });
+                                  load();
+                                  notify(tr(lang, 'ユーザーを削除しました', 'User deleted'));
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            })
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </ActionIcon>
+                      </Group>
+                    )}
                   </Table.Td>
                 </Table.Tr>
               );

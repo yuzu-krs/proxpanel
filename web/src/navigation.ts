@@ -14,7 +14,6 @@ export const serverTabLabels = {
 export type ServerTab = keyof typeof serverTabLabels;
 
 export type IntegrationTab = 'api' | 'notifications';
-export type AccountTab = 'settings' | 'users';
 
 export function integrationTabLabel(tab: IntegrationTab, lang: Lang) {
   return tab === 'api'
@@ -23,14 +22,12 @@ export function integrationTabLabel(tab: IntegrationTab, lang: Lang) {
 }
 
 export type Navigation =
-  | { page: Exclude<MainPage, 'integrations' | 'account'> }
+  | { page: Exclude<MainPage, 'integrations'> }
   | { page: 'integrations'; tab: IntegrationTab }
-  | { page: 'account'; tab: AccountTab }
   | { page: 'server-detail'; serverId: string; tab: ServerTab };
 
 export function mainNavigation(page: MainPage): Navigation {
   if (page === 'integrations') return { page, tab: 'api' };
-  if (page === 'account') return { page, tab: 'settings' };
   return { page };
 }
 
@@ -48,9 +45,7 @@ export function readNavigation(): Navigation {
   if (page === 'integrations') {
     return { page, tab: entity === 'notifications' ? 'notifications' : 'api' };
   }
-  if (page === 'account' || page === 'users') {
-    return { page: 'account', tab: page === 'users' || entity === 'users' ? 'users' : 'settings' };
-  }
+  if (page === 'users') return { page: 'account' };
   return mainNavigation(mainPages.find((candidate) => candidate === page) ?? 'dashboard');
 }
 
@@ -62,8 +57,6 @@ export function navigationHref(navigation: Navigation) {
       return `#/servers/${encodeURIComponent(navigation.serverId)}/${navigation.tab}`;
     case 'integrations':
       return `#/integrations/${navigation.tab}`;
-    case 'account':
-      return navigation.tab === 'users' ? '#/account/users' : '#/account';
     default:
       return `#/${navigation.page}`;
   }

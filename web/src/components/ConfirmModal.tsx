@@ -16,7 +16,7 @@ interface ConfirmDialogState {
   opened: boolean;
 }
 
-export function useConfirmDialog(lang: Lang) {
+export function useConfirmDialog(lang: Lang, stackId?: string) {
   const [dialog, setDialog] = useState<ConfirmDialogState | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -49,6 +49,7 @@ export function useConfirmDialog(lang: Lang) {
 
   const modal = (
     <Modal
+      stackId={stackId}
       opened={opened}
       onClose={close}
       onExitTransitionEnd={() =>

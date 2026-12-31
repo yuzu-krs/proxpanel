@@ -1,7 +1,7 @@
 import { Lang, tr } from './i18n';
 
 export type ScheduleZone = 'Asia/Tokyo' | 'UTC';
-export type ScheduleFrequency = 'daily' | 'weekly' | 'hourly' | 'custom';
+export type ScheduleFrequency = 'daily' | 'weekly' | 'hourly';
 
 const minutesPerDay = 24 * 60;
 const weekdayNames = {
@@ -39,10 +39,8 @@ export function scheduleCron(
   clockTime: string,
   days: string[],
   zone: ScheduleZone,
-  customCron: string,
   hourlyMinute: number | string
 ): string {
-  if (frequency === 'custom') return customCron.trim();
   if (frequency === 'hourly') {
     if (typeof hourlyMinute !== 'number' || !Number.isInteger(hourlyMinute) || hourlyMinute < 0 || hourlyMinute > 59) return '';
     return `${hourlyMinute} * * * *`;

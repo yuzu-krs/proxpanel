@@ -29,7 +29,6 @@ export function ScheduleForm({
   const [clockTime, setClockTime] = useState('04:00');
   const [hourlyMinute, setHourlyMinute] = useState<number | string>(0);
   const [weekdays, setWeekdays] = useState<string[]>([]);
-  const [customCron, setCustomCron] = useState('');
   const [action, setAction] = useState<ScheduleAction>('backup');
   const [name, setName] = useState('');
   const [argument, setArgument] = useState('');
@@ -43,7 +42,7 @@ export function ScheduleForm({
     start: tr(lang, 'サーバーを起動', 'Start server'),
     command: tr(lang, 'コマンドを実行', 'Run command'),
   };
-  const cron = scheduleCron(frequency, clockTime, weekdays, zone, customCron, hourlyMinute);
+  const cron = scheduleCron(frequency, clockTime, weekdays, zone, hourlyMinute);
 
   const applyPreset = (preset: 'backup' | 'save' | 'restart') => {
     setFrequency(preset === 'save' ? 'hourly' : 'daily');
@@ -136,26 +135,19 @@ export function ScheduleForm({
                 { value: 'daily', label: tr(lang, '毎日', 'Daily') },
                 { value: 'weekly', label: tr(lang, '曜日を選ぶ', 'Selected weekdays') },
                 { value: 'hourly', label: tr(lang, '1時間ごと', 'Every hour') },
-                { value: 'custom', label: tr(lang, '詳細設定（Cron）', 'Advanced (Cron)') },
               ]}
-              onChange={(value) => {
-                if (!value) return;
-                if (value === 'custom' && !customCron) setCustomCron(cron);
-                setFrequency(value as ScheduleFrequency);
-              }}
+              onChange={(value) => value && setFrequency(value as ScheduleFrequency)}
             />
-            {frequency !== 'custom' && (
-              <Select
-                label={tr(lang, '時間帯', 'Time zone')}
-                value={zone}
-                allowDeselect={false}
-                data={[
-                  { value: 'Asia/Tokyo', label: scheduleZoneLabel('Asia/Tokyo', lang) },
-                  { value: 'UTC', label: scheduleZoneLabel('UTC', lang) },
-                ]}
-                onChange={(value) => value && onZoneChange(value as ScheduleZone)}
-              />
-            )}
+            <Select
+              label={tr(lang, '時間帯', 'Time zone')}
+              value={zone}
+              allowDeselect={false}
+              data={[
+                { value: 'Asia/Tokyo', label: scheduleZoneLabel('Asia/Tokyo', lang) },
+                { value: 'UTC', label: scheduleZoneLabel('UTC', lang) },
+              ]}
+              onChange={(value) => value && onZoneChange(value as ScheduleZone)}
+            />
           </SimpleGrid>
 
           {frequency === 'weekly' && (
@@ -194,16 +186,6 @@ export function ScheduleForm({
                 allowDecimal={false}
                 allowNegative={false}
                 clampBehavior="strict"
-              />
-            )}
-            {frequency === 'custom' && (
-              <TextInput
-                label={tr(lang, 'Cron 式（UTC）', 'Cron expression (UTC)')}
-                required
-                placeholder="0 4 * * *"
-                value={customCron}
-                onChange={(event) => setCustomCron(event.currentTarget.value)}
-                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
               />
             )}
             <TextInput

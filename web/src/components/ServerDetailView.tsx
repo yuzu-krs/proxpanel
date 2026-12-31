@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -98,7 +98,8 @@ export function ServerDetailView({
   const [logs, setLogs] = useState<string[]>([]);
   const [stats, setStats] = useState<ServerStats | null>(null);
   const [cmdInput, setCmdInput] = useState('');
-  const logEndRef = useRef<HTMLDivElement>(null);
+  const consoleViewportRef = useRef<HTMLDivElement>(null);
+  const hasServer = srv !== null;
 
   const [curDir, setCurDir] = useState('/');
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -170,9 +171,14 @@ export function ServerDetailView({
     return () => sock.close();
   }, [serverId]);
 
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [logs]);
+  useLayoutEffect(() => {
+    if (hasServer && tab === 'console') window.scrollTo(0, 0);
+  }, [hasServer, tab]);
+
+  useLayoutEffect(() => {
+    const viewport = consoleViewportRef.current;
+    if (tab === 'console' && viewport) viewport.scrollTop = viewport.scrollHeight;
+  }, [hasServer, logs, tab]);
 
   const loadFiles = async (dir = curDir) => {
     try {
@@ -213,7 +219,6 @@ export function ServerDetailView({
     }
   };
 
-  const hasServer = srv !== null;
   useEffect(() => {
     if (!hasServer) return;
     if (tab === 'files') loadFiles('/');
@@ -598,6 +603,7 @@ export function ServerDetailView({
             <Grid.Col span={{ base: 12, md: 8 }}>
               <Paper p="xs" style={{ backgroundColor: '#0b0c0e', borderColor: '#23262d' }}>
                 <Box
+                  ref={consoleViewportRef}
                   className="console-viewport"
                   p="sm"
                   h={420}
@@ -618,7 +624,6 @@ export function ServerDetailView({
                       </div>
                     ))
                   )}
-                  <div ref={logEndRef} />
                 </Box>
 
                 <form onSubmit={handleSendCmd}>

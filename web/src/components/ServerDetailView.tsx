@@ -56,15 +56,16 @@ import {
   FileEntry,
   ProxlaneOverview,
   Schedule,
-  ScheduleTask,
   Server,
   ServerMember,
   ServerStats,
   User,
 } from '../types';
 import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
+import { describeScheduleTiming, formatScheduleDate, scheduleZoneLabel, ScheduleZone } from '../scheduleTiming';
 import { StatusIndicator, TunnelStatusTag } from './DashboardAndWizard';
 import { useConfirmDialog } from './ConfirmModal';
+import { ScheduleForm } from './ScheduleForm';
 
 export function ServerDetailView({
   lang,
@@ -104,13 +105,9 @@ export function ServerDetailView({
   const [backups, setBackups] = useState<Backup[]>([]);
   const [backupName, setBackupName] = useState('');
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [schedName, setSchedName] = useState(() =>
-    lang === 'ja' ? '毎日バックアップ' : 'Daily Backup'
+  const [scheduleZone, setScheduleZone] = useState<ScheduleZone>(() =>
+    Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'Asia/Tokyo' : 'UTC'
   );
-  const [schedCron, setSchedCron] = useState('0 4 * * *');
-  const [schedOnlineOnly, setSchedOnlineOnly] = useState(false);
-  const [schedTaskType, setSchedTaskType] = useState<'backup' | 'command' | 'power'>('backup');
-  const [schedTaskArg, setSchedTaskArg] = useState('Daily Backup');
   const [members, setMembers] = useState<ServerMember[]>([]);
   const [inviteIdent, setInviteIdent] = useState('');
   const [inviteRole, setInviteRole] = useState('operator');
@@ -1357,167 +1354,27 @@ export function ServerDetailView({
         {/* Tab: Schedules (Cron Automation) */}
         <Tabs.Panel value="schedules" pt="md">
           <Stack gap="md">
-            <Paper p="md">
-              <Group justify="space-between" mb="xs">
-                <Text fw={600} size="sm">
-                  {tr(lang, '定期スケジュール登録 (Cron)', 'Create Cron Schedule')}
-                </Text>
-                <Group gap={6}>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    onClick={() => {
-                      setSchedName(tr(lang, '毎日AM4:00バックアップ', 'Daily 04:00 Backup'));
-                      setSchedCron('0 4 * * *');
-                      setSchedTaskType('backup');
-                      setSchedTaskArg('Daily Auto Backup');
-                    }}
-                  >
-                    {tr(lang, '毎日バックアップ', 'Daily Backup')}
-                  </Button>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    onClick={() => {
-                      setSchedName(tr(lang, '1時間ごとワールド保存', 'Hourly save-all'));
-                      setSchedCron('0 * * * *');
-                      setSchedTaskType('command');
-                      setSchedTaskArg('save-all');
-                      setSchedOnlineOnly(true);
-                    }}
-                  >
-                    {tr(lang, '毎時 save-all', 'Hourly save-all')}
-                  </Button>
-                  <Button
-                    size="compact-xs"
-                    variant="default"
-                    onClick={() => {
-                      setSchedName(tr(lang, '毎日AM5:00定期再起動', 'Daily 05:00 Restart'));
-                      setSchedCron('0 5 * * *');
-                      setSchedTaskType('power');
-                      setSchedTaskArg('restart');
-                      setSchedOnlineOnly(true);
-                    }}
-                  >
-                    {tr(lang, '毎日再起動', 'Daily Restart')}
-                  </Button>
-                </Group>
-              </Group>
-
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const taskPayload: ScheduleTask['payload'] =
-                    schedTaskType === 'command'
-                      ? { command: schedTaskArg }
-                      : schedTaskType === 'power'
-                        ? { action: schedTaskArg || 'restart' }
-                        : { name: schedTaskArg || 'Scheduled Backup' };
-                  try {
-                    await apiFetch(`/api/v1/servers/${srv.id}/schedules`, {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        name: schedName,
-                        cron_expr: schedCron,
-                        only_when_online: schedOnlineOnly,
-                        is_active: true,
-                        tasks: [
-                          {
-                            action_type: schedTaskType,
-                            payload: taskPayload,
-                            delay_seconds: 0,
-                          },
-                        ],
-                      }),
-                    });
-                    loadSchedules();
-                    notify(tr(lang, 'スケジュールを登録しました', 'Schedule created'));
-                  } catch (ex: any) {
-                    notify(ex.message, true);
-                  }
-                }}
-              >
-                <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="xs">
-                  <TextInput
-                    label={tr(lang, 'スケジュール名', 'Schedule Name')}
-                    required
-                    value={schedName}
-                    onChange={(e) => setSchedName(e.currentTarget.value)}
-                  />
-                  <TextInput
-                    label={tr(lang, 'Cron 式 (UTC)', 'Cron Expression (UTC)')}
-                    required
-                    placeholder="0 4 * * *"
-                    value={schedCron}
-                    onChange={(e) => setSchedCron(e.currentTarget.value)}
-                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                  />
-                  <Select
-                    label={tr(lang, 'アクション種別', 'Action Type')}
-                    value={schedTaskType}
-                    onChange={(v) => {
-                      if (!v) return;
-                      const next = v as 'backup' | 'command' | 'power';
-                      setSchedTaskType(next);
-                      setSchedTaskArg(
-                        next === 'command' ? 'save-all' : next === 'power' ? 'restart' : 'Auto Backup'
-                      );
-                    }}
-                    data={[
-                      { value: 'backup', label: tr(lang, 'バックアップ作成', 'Create Backup') },
-                      {
-                        value: 'command',
-                        label: tr(lang, 'コンソールコマンド送信', 'Send Console Command'),
-                      },
-                      {
-                        value: 'power',
-                        label: tr(
-                          lang,
-                          '電源操作 (restart / stop / start)',
-                          'Power Action (restart / stop / start)'
-                        ),
-                      },
-                    ]}
-                  />
-                  <TextInput
-                    label={
-                      schedTaskType === 'command'
-                        ? tr(lang, '実行コマンド', 'Command')
-                        : schedTaskType === 'power'
-                          ? tr(lang, '電源アクション', 'Power Action')
-                          : tr(lang, 'バックアップ名', 'Backup Name')
-                    }
-                    value={schedTaskArg}
-                    onChange={(e) => setSchedTaskArg(e.currentTarget.value)}
-                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                  />
-                </SimpleGrid>
-                <Group justify="space-between" mt="sm">
-                  <Switch
-                    size="xs"
-                    label={tr(
-                      lang,
-                      'サーバー稼働中 (running) のみ実行',
-                      'Run only when server is online'
-                    )}
-                    checked={schedOnlineOnly}
-                    onChange={(e) => setSchedOnlineOnly(e.currentTarget.checked)}
-                  />
-                  <Button type="submit" leftSection={<Plus size={13} />}>
-                    {tr(lang, 'スケジュール追加', 'Add Schedule')}
-                  </Button>
-                </Group>
-              </form>
-            </Paper>
+            <ScheduleForm
+              lang={lang}
+              serverId={srv.id}
+              javaServer={Boolean(srv.template_slug?.startsWith('minecraft-java-'))}
+              zone={scheduleZone}
+              onZoneChange={setScheduleZone}
+              onSaved={loadSchedules}
+              notify={notify}
+            />
 
             <Paper p={0}>
               <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>{tr(lang, 'スケジュール名', 'SCHEDULE')}</Table.Th>
-                    <Table.Th w={130}>CRON</Table.Th>
+                    <Table.Th>{tr(lang, '実行タイミング', 'When It Runs')}</Table.Th>
                     <Table.Th>{tr(lang, 'アクション', 'ACTION')}</Table.Th>
-                    <Table.Th w={175}>{tr(lang, '次回実行日時', 'NEXT RUN')}</Table.Th>
+                    <Table.Th w={175}>
+                      {tr(lang, '次回実行日時', 'Next Run')}
+                      <Text size="xs" c="dimmed">{scheduleZoneLabel(scheduleZone, lang)}</Text>
+                    </Table.Th>
                     <Table.Th ta="right" w={150}>
                       {tr(lang, '操作', 'CONTROLS')}
                     </Table.Th>
@@ -1539,6 +1396,7 @@ export function ServerDetailView({
                   ) : (
                     schedules.map((sc) => {
                       const firstTask = sc.tasks?.[0];
+                      const timing = describeScheduleTiming(sc.cron_expr, scheduleZone, lang);
                       return (
                         <Table.Tr key={sc.id}>
                           <Table.Td>
@@ -1554,7 +1412,11 @@ export function ServerDetailView({
                             </Group>
                           </Table.Td>
                           <Table.Td>
-                            <Code className="mono-num">{sc.cron_expr}</Code>
+                            {timing ? (
+                              <Text size="xs" title={sc.cron_expr}>{timing}</Text>
+                            ) : (
+                              <Code className="mono-num">{sc.cron_expr} UTC</Code>
+                            )}
                           </Table.Td>
                           <Table.Td>
                             {firstTask && (
@@ -1572,7 +1434,7 @@ export function ServerDetailView({
                           <Table.Td>
                             <Text size="xs" className="mono-num" c="dimmed">
                               {sc.next_run_at
-                                ? formatDateTime(sc.next_run_at, lang)
+                                ? formatScheduleDate(sc.next_run_at, scheduleZone, lang)
                                 : tr(lang, '一時停止', 'PAUSED')}
                             </Text>
                           </Table.Td>

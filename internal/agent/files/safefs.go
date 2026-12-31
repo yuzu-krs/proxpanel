@@ -7,9 +7,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -691,7 +693,15 @@ func (s *SafeFS) extractTarGzToRoot(root *os.Root, r io.Reader, maxBytes int64) 
 			return err
 		}
 	}
-	return nil
+	// The tar end marker can appear before gzip checks the stream footer.
+	_, err = io.CopyN(io.Discard, gzr, 1<<20)
+	if err == io.EOF {
+		return nil
+	}
+	if err == nil {
+		return domain.ErrValidation("アーカイブの末尾に余分なデータがあります。", nil)
+	}
+	return err
 }
 
 // ArchiveEntireDirToTarGz creates a backup .tar.gz of the entire SafeFS directory at externalDestPath and returns size + SHA-256.
@@ -739,31 +749,90 @@ func (s *SafeFS) ArchiveEntireDirToTarGz(externalDestPath string) (int64, string
 	return st.Size(), hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// RestoreFromTarGz clears regular files in SafeFS and extracts externalArchivePath safely inside os.Root.
-func (s *SafeFS) RestoreFromTarGz(externalArchivePath string, diskLimitMB int) error {
+// RestoreFromTarGz replaces the world only after a complete extraction and validation.
+func (s *SafeFS) RestoreFromTarGz(externalArchivePath string, diskLimitMB int, beforeReplace func() error) error {
 	archFile, err := os.Open(externalArchivePath)
 	if err != nil {
 		return domain.ErrNotFound("バックアップアーカイブ")
 	}
 	defer archFile.Close()
 
-	root, err := s.openRoot()
-	if err != nil {
+	workspace := s.baseDir + ".restore"
+	if err := os.Mkdir(workspace, 0o700); err != nil {
 		return err
 	}
-	defer root.Close()
-
-	entries, _ := s.List("/")
-	for _, e := range entries {
-		rel, _ := normalizeRel(e.Path)
-		_ = s.removeRecursiveInRoot(root, rel)
+	cleanup := true
+	defer func() {
+		if cleanup {
+			if err := os.RemoveAll(workspace); err != nil {
+				slog.Warn("could not remove restore workspace", "path", workspace, "error", err)
+			}
+		}
+	}()
+	staged := filepath.Join(workspace, "new")
+	if err := os.Mkdir(staged, 0o750); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(staged)
+	if err != nil {
+		return err
 	}
 
 	var maxBytes int64 = 10 * 1024 * 1024 * 1024
 	if diskLimitMB > 0 {
 		maxBytes = int64(diskLimitMB) * 1024 * 1024
 	}
-	return s.extractTarGzToRoot(root, archFile, maxBytes)
+	extractErr := s.extractTarGzToRoot(root, archFile, maxBytes)
+	if err := errors.Join(extractErr, root.Close()); err != nil {
+		return err
+	}
+	if beforeReplace != nil {
+		if err := beforeReplace(); err != nil {
+			return err
+		}
+	}
+
+	previous := filepath.Join(workspace, "previous")
+	if err := os.Rename(s.baseDir, previous); err != nil {
+		return err
+	}
+	if err := os.Rename(staged, s.baseDir); err != nil {
+		if rollbackErr := os.Rename(previous, s.baseDir); rollbackErr != nil {
+			cleanup = false
+			return errors.Join(err, fmt.Errorf("restore rollback failed; original data kept at %s: %w", previous, rollbackErr))
+		}
+		return err
+	}
+	return nil
+}
+
+// RecoverInterruptedRestore is used before the agent can open any world files.
+func RecoverInterruptedRestore(baseDir string) error {
+	workspace := baseDir + ".restore"
+	previous := filepath.Join(workspace, "previous")
+	if _, err := os.Stat(previous); err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		return os.RemoveAll(workspace)
+	}
+
+	_, activeErr := os.Stat(baseDir)
+	switch {
+	case os.IsNotExist(activeErr):
+		if err := os.Rename(previous, baseDir); err != nil {
+			return err
+		}
+	case activeErr != nil:
+		return activeErr
+	default:
+		// If both the staged and active paths exist, leave the previous world
+		// available for recovery instead of discarding an ambiguous state.
+		if _, err := os.Stat(filepath.Join(workspace, "new")); !os.IsNotExist(err) {
+			return fmt.Errorf("cannot determine restore state for %s; previous data kept at %s", baseDir, previous)
+		}
+	}
+	return os.RemoveAll(workspace)
 }
 
 // PatchPropertiesFile updates or creates Java .properties files (such as eula.txt and server.properties).

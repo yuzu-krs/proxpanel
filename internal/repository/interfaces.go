@@ -145,7 +145,8 @@ type APIKeyRepository interface {
 	Delete(ctx context.Context, id string) error
 
 	GetIdempotency(ctx context.Context, keyHash string, now time.Time) (*domain.IdempotencyRecord, error)
-	SaveIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) error
+	ReserveIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) (bool, error)
+	CompleteIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) error
 	PurgeExpiredIdempotency(ctx context.Context, now time.Time) error
 }
 

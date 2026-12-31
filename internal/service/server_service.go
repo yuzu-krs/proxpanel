@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"sort"
 	"strings"
 	"time"
@@ -289,7 +290,19 @@ func (c *Container) buildTunnelSpecs(ctx context.Context, ports []domain.ServerP
 	return out, nil
 }
 
+func (c *Container) lockServerAction(serverID string) func() {
+	lock := &c.serverActions[crc32.ChecksumIEEE([]byte(serverID))%uint32(len(c.serverActions))]
+	lock.Lock()
+	return lock.Unlock
+}
+
 func (c *Container) PowerServer(ctx context.Context, serverID, action string) error {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
+	return c.powerServer(ctx, serverID, action)
+}
+
+func (c *Container) powerServer(ctx context.Context, serverID, action string) error {
 	srv, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err != nil {
 		return domain.ErrNotFound("サーバー")
@@ -490,11 +503,15 @@ func (c *Container) UpdateServerBuild(ctx context.Context, serverID string, in U
 }
 
 func (c *Container) ReinstallServer(ctx context.Context, serverID string) (*domain.Server, error) {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
 	srv, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err != nil {
 		return nil, domain.ErrNotFound("サーバー")
 	}
-	_ = c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "kill", nil)
+	if err := c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "stop", nil); err != nil {
+		return nil, err
+	}
 	deployReq, err := c.buildDeployRequest(ctx, srv, true, false)
 	if err != nil {
 		return nil, err
@@ -507,6 +524,8 @@ func (c *Container) ReinstallServer(ctx context.Context, serverID string) (*doma
 }
 
 func (c *Container) SuspendServer(ctx context.Context, serverID, reason string) (*domain.Server, error) {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
 	srv, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err != nil {
 		return nil, domain.ErrNotFound("サーバー")
@@ -517,9 +536,14 @@ func (c *Container) SuspendServer(ctx context.Context, serverID, reason string) 
 	if err := c.Store.Servers().UpdateSuspension(ctx, serverID, true, reason); err != nil {
 		return nil, err
 	}
-	// Immediately stop running container and release Proxlane active tunnel slot!
-	_ = c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "stop", nil)
-	_ = c.Store.Servers().ResetServerPortsRuntime(ctx, srv.ID, domain.TunnelStatusStopped)
+	if err := c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "stop", nil); err != nil {
+		failure := domain.NewError(503, "SERVER_STOP_FAILED", "新規起動は停止しましたが、稼働中のサーバーの停止を確認できませんでした。", nil)
+		failure.Err = err
+		return nil, failure
+	}
+	if err := c.Store.Servers().ResetServerPortsRuntime(ctx, srv.ID, domain.TunnelStatusStopped); err != nil {
+		return nil, err
+	}
 
 	fresh, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err == nil {
@@ -529,6 +553,8 @@ func (c *Container) SuspendServer(ctx context.Context, serverID, reason string) 
 }
 
 func (c *Container) UnsuspendServer(ctx context.Context, serverID string, autoStart bool) (*domain.Server, error) {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
 	if _, err := c.Store.Servers().GetByID(ctx, serverID); err != nil {
 		return nil, domain.ErrNotFound("サーバー")
 	}
@@ -536,7 +562,7 @@ func (c *Container) UnsuspendServer(ctx context.Context, serverID string, autoSt
 		return nil, err
 	}
 	if autoStart {
-		_ = c.PowerServer(ctx, serverID, "start")
+		_ = c.powerServer(ctx, serverID, "start")
 	}
 	fresh, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err == nil {
@@ -546,11 +572,17 @@ func (c *Container) UnsuspendServer(ctx context.Context, serverID string, autoSt
 }
 
 func (c *Container) DeleteServer(ctx context.Context, serverID string) error {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
 	srv, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err != nil {
 		return domain.ErrNotFound("サーバー")
 	}
-	_ = c.Gateway.DeleteServerData(ctx, srv.NodeID, srv.ID)
+	if err := c.Gateway.DeleteServerData(ctx, srv.NodeID, srv.ID); err != nil {
+		failure := domain.NewError(503, "SERVER_DELETE_FAILED", "サーバーデータの削除を完了できませんでした。再試行できます。", nil)
+		failure.Err = err
+		return failure
+	}
 	if err := c.Store.Servers().Delete(ctx, srv.ID); err != nil {
 		return err
 	}
@@ -622,6 +654,8 @@ func (c *Container) CreateBackup(ctx context.Context, serverID, name string) (*d
 }
 
 func (c *Container) RestoreBackup(ctx context.Context, serverID, backupID string) error {
+	unlock := c.lockServerAction(serverID)
+	defer unlock()
 	srv, err := c.Store.Servers().GetByID(ctx, serverID)
 	if err != nil {
 		return domain.ErrNotFound("サーバー")
@@ -630,8 +664,8 @@ func (c *Container) RestoreBackup(ctx context.Context, serverID, backupID string
 	if err != nil || bk.ServerID != serverID {
 		return domain.ErrNotFound("バックアップ")
 	}
-	if srv.Status == domain.ServerStatusRunning || srv.Status == domain.ServerStatusStarting {
-		_ = c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "kill", nil)
+	if bk.Status != "completed" || bk.StoragePath == "" {
+		return domain.ErrConflict("BACKUP_NOT_READY", "復元できる状態のバックアップではありません。", nil)
 	}
 	return c.Gateway.RestoreLocalBackup(ctx, srv.NodeID, srv.ID, bk.StoragePath, srv.DiskLimitMB)
 }

@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,16 +23,17 @@ import (
 const maxBacklogLines = 500
 
 type serverRuntimeEntry struct {
-	spec          nodegateway.DeployRequest
-	status        string
-	containerID   string
-	bridgeIP      string
-	portMap       map[int]int
-	doneRegex     *regexp.Regexp
-	stopping      bool
-	crashTimes    []time.Time
-	backlog       []string
-	latestStats   *domain.ServerStats
+	spec        nodegateway.DeployRequest
+	status      string
+	containerID string
+	bridgeIP    string
+	portMap     map[int]int
+	doneRegex   *regexp.Regexp
+	stopping    bool
+	generation  uint64
+	crashTimes  []time.Time
+	backlog     []string
+	latestStats *domain.ServerStats
 }
 
 // Engine is the Node Agent core orchestrating containers, SafeFS files/backups, and per-server Proxlane CLI processes.
@@ -41,14 +44,27 @@ type Engine struct {
 	tunnelSup *tunnel.Supervisor
 	emit      nodegateway.EventSink
 
-	mu      sync.Mutex
-	servers map[string]*serverRuntimeEntry
+	mu         sync.Mutex
+	servers    map[string]*serverRuntimeEntry
+	operations [64]sync.Mutex
 }
 
 func NewEngine(nodeID, dataDir string, rt runtime.ContainerRuntime, cliBin string, cliBaseArgs []string, emit nodegateway.EventSink) (*Engine, error) {
 	for _, sub := range []string{"servers", "backups", "tunnels", "agent"} {
 		if err := os.MkdirAll(filepath.Join(dataDir, sub), 0o750); err != nil {
 			return nil, err
+		}
+	}
+	serversDir := filepath.Join(dataDir, "servers")
+	entries, err := os.ReadDir(serversDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			if err := files.RecoverInterruptedRestore(filepath.Join(serversDir, entry.Name(), "data")); err != nil {
+				return nil, fmt.Errorf("recover server %s backup restore: %w", entry.Name(), err)
+			}
 		}
 	}
 	eng := &Engine{
@@ -87,6 +103,12 @@ func (e *Engine) serverDataDir(serverID string) string {
 
 func (e *Engine) safeFS(serverID string) (*files.SafeFS, error) {
 	return files.NewSafeFS(e.serverDataDir(serverID))
+}
+
+func (e *Engine) lockOperation(serverID string) func() {
+	lock := &e.operations[crc32.ChecksumIEEE([]byte(serverID))%uint32(len(e.operations))]
+	lock.Lock()
+	return lock.Unlock
 }
 
 func (e *Engine) onTunnelStatus(serverID, portKey, status, publicAddr, errCode, errMsg string) {
@@ -175,8 +197,10 @@ func (e *Engine) persistRuntimeStateLocked() {
 }
 
 func (e *Engine) DeployServer(_ context.Context, req nodegateway.DeployRequest) error {
+	unlock := e.lockOperation(req.ServerID)
 	sfs, err := e.safeFS(req.ServerID)
 	if err != nil {
+		unlock()
 		return err
 	}
 
@@ -196,6 +220,7 @@ func (e *Engine) DeployServer(_ context.Context, req nodegateway.DeployRequest) 
 	e.mu.Unlock()
 
 	go func() {
+		defer unlock()
 		bgCtx := context.Background()
 		if req.RunInstaller {
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
@@ -289,6 +314,8 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	ent.spec = req
 	ent.doneRegex = doneRe
 	ent.stopping = false
+	ent.generation++
+	generation := ent.generation
 	e.mu.Unlock()
 
 	e.setServerState(req.ServerID, domain.ServerStatusStarting, "")
@@ -323,7 +350,9 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 				})
 			}
 		},
-		OnExit: e.handleContainerExit,
+		OnExit: func(serverID string, exitCode int) {
+			go e.handleContainerExit(serverID, generation, exitCode)
+		},
 	})
 	if err != nil {
 		e.appendConsoleLine(req.ServerID, "[Agent] Failed to start container: "+err.Error())
@@ -361,12 +390,13 @@ func remapTunnelSpecs(specs []nodegateway.TunnelPortSpec, portMap map[int]int) [
 	return out
 }
 
-func (e *Engine) handleContainerExit(serverID string, exitCode int) {
-	e.tunnelSup.Stop(serverID)
+func (e *Engine) handleContainerExit(serverID string, generation uint64, exitCode int) {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 
 	e.mu.Lock()
 	ent, ok := e.servers[serverID]
-	if !ok {
+	if !ok || ent.generation != generation {
 		e.mu.Unlock()
 		return
 	}
@@ -374,6 +404,8 @@ func (e *Engine) handleContainerExit(serverID string, exitCode int) {
 	spec := ent.spec
 	ent.bridgeIP = ""
 	ent.latestStats = nil
+	e.mu.Unlock()
+	e.tunnelSup.Stop(serverID)
 
 	for _, t := range spec.Tunnels {
 		if e.emit != nil {
@@ -388,12 +420,12 @@ func (e *Engine) handleContainerExit(serverID string, exitCode int) {
 	}
 
 	if wasStopping || exitCode == 0 {
-		e.mu.Unlock()
 		e.setServerState(serverID, domain.ServerStatusStopped, "")
 		return
 	}
 
 	// Unexpected crash: check crash loop threshold (max 3 restarts in 5 minutes)
+	e.mu.Lock()
 	now := time.Now()
 	recent := make([]time.Time, 0, len(ent.crashTimes)+1)
 	for _, t := range ent.crashTimes {
@@ -413,7 +445,16 @@ func (e *Engine) handleContainerExit(serverID string, exitCode int) {
 		e.appendConsoleLine(serverID, "[Agent] Crash detected. Auto-restarting server shortly...")
 		go func() {
 			time.Sleep(delay)
-			_ = e.startInternal(context.Background(), spec)
+			unlock := e.lockOperation(serverID)
+			defer unlock()
+			e.mu.Lock()
+			current := e.servers[serverID]
+			restart := current == ent && current.generation == generation &&
+				!current.stopping && current.status == domain.ServerStatusCrashed
+			e.mu.Unlock()
+			if restart {
+				_ = e.startInternal(context.Background(), spec)
+			}
 		}()
 	} else if spec.AutoRestartOnCrash {
 		e.appendConsoleLine(serverID, "[Agent] Crash loop detected (3 crashes in 5m). Auto-restart paused.")
@@ -426,64 +467,75 @@ func (e *Engine) PowerAction(ctx context.Context, serverID, action string, spec 
 		if spec == nil {
 			return domain.ErrValidation("起動構成が指定されていません。", nil)
 		}
-		go func() { _ = e.startInternal(context.Background(), *spec) }()
-		return nil
-
-	case "stop":
-		e.mu.Lock()
-		ent, ok := e.servers[serverID]
-		var stopSpec template.StopSpec
-		if ok {
-			ent.stopping = true
-			stopSpec = ent.spec.TemplateSpec.Runtime.Stop
-		}
-		e.mu.Unlock()
-		e.tunnelSup.Stop(serverID)
-		e.setServerState(serverID, domain.ServerStatusStopping, "")
+		unlock := e.lockOperation(serverID)
 		go func() {
-			_ = e.rt.StopServer(context.Background(), serverID, stopSpec.Type, stopSpec.Command, stopSpec.TimeoutSeconds)
-			e.setServerState(serverID, domain.ServerStatusStopped, "")
-		}()
-		return nil
-
-	case "restart":
-		e.mu.Lock()
-		ent, ok := e.servers[serverID]
-		var stopSpec template.StopSpec
-		if ok {
-			ent.stopping = true
-			stopSpec = ent.spec.TemplateSpec.Runtime.Stop
-			if spec == nil {
-				cp := ent.spec
-				spec = &cp
-			}
-		}
-		e.mu.Unlock()
-		if spec == nil {
-			return domain.ErrValidation("再起動構成が不足しています。", nil)
-		}
-		e.tunnelSup.Stop(serverID)
-		e.setServerState(serverID, domain.ServerStatusStopping, "")
-		go func() {
-			_ = e.rt.StopServer(context.Background(), serverID, stopSpec.Type, stopSpec.Command, stopSpec.TimeoutSeconds)
+			defer unlock()
 			_ = e.startInternal(context.Background(), *spec)
 		}()
 		return nil
 
-	case "kill":
+	case "stop", "kill":
+		unlock := e.lockOperation(serverID)
+		defer unlock()
+		return e.stopInternal(ctx, serverID, action == "kill")
+
+	case "restart":
+		unlock := e.lockOperation(serverID)
 		e.mu.Lock()
-		if ent, ok := e.servers[serverID]; ok {
-			ent.stopping = true
+		ent, ok := e.servers[serverID]
+		if ok && spec == nil {
+			cp := ent.spec
+			spec = &cp
 		}
 		e.mu.Unlock()
-		e.tunnelSup.Stop(serverID)
-		_ = e.rt.KillServer(ctx, serverID)
-		e.setServerState(serverID, domain.ServerStatusStopped, "")
+		if spec == nil {
+			unlock()
+			return domain.ErrValidation("再起動構成が不足しています。", nil)
+		}
+		if err := e.stopInternal(ctx, serverID, false); err != nil {
+			unlock()
+			return err
+		}
+		go func() {
+			defer unlock()
+			_ = e.startInternal(context.Background(), *spec)
+		}()
 		return nil
 
 	default:
 		return domain.ErrValidation("不正な電源アクションです: "+action, nil)
 	}
+}
+
+func (e *Engine) stopInternal(ctx context.Context, serverID string, force bool) error {
+	e.mu.Lock()
+	ent := e.servers[serverID]
+	var stopSpec template.StopSpec
+	var wasStopping bool
+	if ent != nil {
+		wasStopping = ent.stopping
+		ent.stopping = true
+		stopSpec = ent.spec.TemplateSpec.Runtime.Stop
+	}
+	e.mu.Unlock()
+
+	var err error
+	if force {
+		err = e.rt.KillServer(ctx, serverID)
+	} else {
+		err = e.rt.StopServer(ctx, serverID, stopSpec.Type, stopSpec.Command, stopSpec.TimeoutSeconds)
+	}
+	if err != nil {
+		if ent != nil {
+			e.mu.Lock()
+			ent.stopping = wasStopping
+			e.mu.Unlock()
+		}
+		return fmt.Errorf("stop game server: %w", err)
+	}
+	e.tunnelSup.Stop(serverID)
+	e.setServerState(serverID, domain.ServerStatusStopped, "")
+	return nil
 }
 
 func (e *Engine) SendCommand(ctx context.Context, serverID, command string) error {
@@ -510,16 +562,25 @@ func (e *Engine) SyncTunnel(_ context.Context, req nodegateway.TunnelSyncRequest
 }
 
 func (e *Engine) DeleteServerData(ctx context.Context, serverID string) error {
-	e.tunnelSup.Stop(serverID)
-	_ = e.rt.RemoveServer(ctx, serverID)
+	unlock := e.lockOperation(serverID)
+	defer unlock()
+	if err := e.stopInternal(ctx, serverID, false); err != nil {
+		return err
+	}
+	if err := e.rt.RemoveServer(ctx, serverID); err != nil {
+		return fmt.Errorf("remove game server runtime: %w", err)
+	}
+
+	for _, directory := range []string{"servers", "tunnels", "backups"} {
+		if err := os.RemoveAll(filepath.Join(e.dataDir, directory, serverID)); err != nil {
+			return fmt.Errorf("remove game server %s directory: %w", directory, err)
+		}
+	}
 
 	e.mu.Lock()
 	delete(e.servers, serverID)
+	e.persistRuntimeStateLocked()
 	e.mu.Unlock()
-
-	_ = os.RemoveAll(filepath.Join(e.dataDir, "servers", serverID))
-	_ = os.RemoveAll(filepath.Join(e.dataDir, "tunnels", serverID))
-	_ = os.RemoveAll(filepath.Join(e.dataDir, "backups", serverID))
 	return nil
 }
 
@@ -542,6 +603,8 @@ func (e *Engine) GetConsoleBacklog(_ context.Context, serverID string) ([]string
 // --- File & Backup operations delegated through SafeFS ---
 
 func (e *Engine) ListFiles(serverID, relPath string) ([]domain.FileEntry, error) {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return nil, err
@@ -550,6 +613,8 @@ func (e *Engine) ListFiles(serverID, relPath string) ([]domain.FileEntry, error)
 }
 
 func (e *Engine) ReadFile(serverID, relPath string, maxBytes int64) ([]byte, error) {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return nil, err
@@ -558,6 +623,8 @@ func (e *Engine) ReadFile(serverID, relPath string, maxBytes int64) ([]byte, err
 }
 
 func (e *Engine) WriteFile(serverID, relPath string, data []byte, diskLimitMB int) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
@@ -566,6 +633,8 @@ func (e *Engine) WriteFile(serverID, relPath string, data []byte, diskLimitMB in
 }
 
 func (e *Engine) UploadStream(serverID, relPath string, r io.Reader, diskLimitMB int) (int64, error) {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return 0, err
@@ -574,6 +643,8 @@ func (e *Engine) UploadStream(serverID, relPath string, r io.Reader, diskLimitMB
 }
 
 func (e *Engine) DownloadStream(serverID, relPath string, w io.Writer) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
@@ -582,6 +653,8 @@ func (e *Engine) DownloadStream(serverID, relPath string, w io.Writer) error {
 }
 
 func (e *Engine) MutateFile(serverID, op, srcPath, dstPath string) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
@@ -590,6 +663,8 @@ func (e *Engine) MutateFile(serverID, op, srcPath, dstPath string) error {
 }
 
 func (e *Engine) CompressFiles(serverID string, paths []string, destArchive, format string, diskLimitMB int) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
@@ -598,6 +673,8 @@ func (e *Engine) CompressFiles(serverID string, paths []string, destArchive, for
 }
 
 func (e *Engine) DecompressArchive(serverID, archivePath, destDir string, diskLimitMB int) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
@@ -606,6 +683,8 @@ func (e *Engine) DecompressArchive(serverID, archivePath, destDir string, diskLi
 }
 
 func (e *Engine) CreateLocalBackup(serverID, backupID string) (string, int64, string, error) {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return "", 0, "", err
@@ -615,12 +694,19 @@ func (e *Engine) CreateLocalBackup(serverID, backupID string) (string, int64, st
 	return dest, size, sum, err
 }
 
-func (e *Engine) RestoreLocalBackup(serverID, storagePath string, diskLimitMB int) error {
+func (e *Engine) RestoreLocalBackup(ctx context.Context, serverID, storagePath string, diskLimitMB int) error {
+	unlock := e.lockOperation(serverID)
+	defer unlock()
 	sfs, err := e.safeFS(serverID)
 	if err != nil {
 		return err
 	}
-	return sfs.RestoreFromTarGz(storagePath, diskLimitMB)
+	return sfs.RestoreFromTarGz(storagePath, diskLimitMB, func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return e.stopInternal(ctx, serverID, false)
+	})
 }
 
 func (e *Engine) DeleteLocalBackup(storagePath string) error {

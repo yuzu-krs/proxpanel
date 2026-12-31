@@ -70,37 +70,40 @@ func writeError(w http.ResponseWriter, err error) {
 	if err == nil {
 		return
 	}
+	status, payload := errorResponse(err)
+	writeJSON(w, status, payload)
+}
+
+func errorResponse(err error) (int, map[string]any) {
 	var appErr *domain.AppError
 	if errors.As(err, &appErr) {
 		status := appErr.HTTPStatus
 		if status <= 0 {
 			status = http.StatusBadRequest
 		}
-		writeJSON(w, status, map[string]any{
+		return status, map[string]any{
 			"error": map[string]any{
 				"code":       appErr.Code,
 				"message":    appErr.Message,
 				"details":    appErr.Details,
 				"request_id": "req_" + domain.ShortID(domain.NewID()),
 			},
-		})
-		return
+		}
 	}
 	if errors.Is(err, domain.ErrNoRows) {
-		writeJSON(w, http.StatusNotFound, map[string]any{
+		return http.StatusNotFound, map[string]any{
 			"error": map[string]any{
 				"code":    "NOT_FOUND",
 				"message": "対象のリソースが見つかりません。",
 			},
-		})
-		return
+		}
 	}
-	writeJSON(w, http.StatusInternalServerError, map[string]any{
+	return http.StatusInternalServerError, map[string]any{
 		"error": map[string]any{
 			"code":    "INTERNAL_ERROR",
 			"message": "サーバー内部エラーが発生しました。",
 		},
-	})
+	}
 }
 
 const maxJSONBytes = 2 << 20

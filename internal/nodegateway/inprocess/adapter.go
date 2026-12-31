@@ -188,7 +188,7 @@ func (g *Gateway) CreateLocalBackup(ctx context.Context, nodeID, serverID, backu
 
 func (g *Gateway) RestoreLocalBackup(ctx context.Context, nodeID, serverID, storagePath string, diskLimitMB int) error {
 	if g.isLocal(nodeID) {
-		return g.localEngine.RestoreLocalBackup(serverID, storagePath, diskLimitMB)
+		return g.localEngine.RestoreLocalBackup(ctx, serverID, storagePath, diskLimitMB)
 	}
 	if g.remote != nil {
 		return g.remote.RestoreLocalBackup(ctx, nodeID, serverID, storagePath, diskLimitMB)

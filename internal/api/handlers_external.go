@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -56,12 +57,12 @@ func (s *Server) runIdempotent(w http.ResponseWriter, r *http.Request, execFn fu
 	}
 
 	idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	rec, fingerprint, err := s.svc.CheckIdempotency(r.Context(), ak.ID, idemKey, r.Method, r.URL.Path, rawBody)
+	rec, err := s.svc.BeginIdempotentRequest(r.Context(), ak.ID, idemKey, r.Method, r.URL.Path, rawBody)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	if rec != nil {
+	if rec != nil && rec.ResponseStatus != 0 {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Idempotent-Replayed", "true")
 		w.WriteHeader(rec.ResponseStatus)
@@ -71,11 +72,21 @@ func (s *Server) runIdempotent(w http.ResponseWriter, r *http.Request, execFn fu
 
 	status, payload, execErr := execFn(rawBody)
 	if execErr != nil {
-		writeError(w, execErr)
+		status, payload = errorResponse(execErr)
+	}
+	respBytes, err := json.Marshal(payload)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	respBytes, _ := json.Marshal(payload)
-	s.svc.StoreIdempotency(r.Context(), ak.ID, idemKey, fingerprint, status, respBytes)
+	if rec != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if err := s.svc.CompleteIdempotentRequest(ctx, rec, status, respBytes); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -227,13 +238,13 @@ func (s *Server) handleExtListServers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleExtCreateServer(w http.ResponseWriter, r *http.Request) {
 	s.runIdempotent(w, r, func(rawBody []byte) (int, any, error) {
 		var req struct {
-			ExternalID        *string           `json:"external_id"`
-			Name              string            `json:"name"`
-			Description       string            `json:"description"`
-			OwnerUserID       string            `json:"owner_user_id"`
-			TemplateSlug      string            `json:"template_slug"`
-			NodeID            string            `json:"node_id"`
-			Limits            struct {
+			ExternalID   *string `json:"external_id"`
+			Name         string  `json:"name"`
+			Description  string  `json:"description"`
+			OwnerUserID  string  `json:"owner_user_id"`
+			TemplateSlug string  `json:"template_slug"`
+			NodeID       string  `json:"node_id"`
+			Limits       struct {
 				CPUPercent int `json:"cpu_percent"`
 				MemoryMB   int `json:"memory_mb"`
 				DiskMB     int `json:"disk_mb"`
@@ -320,18 +331,18 @@ func (s *Server) handleExtUpdateServerBuild(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleExtPowerServer(w http.ResponseWriter, r *http.Request) {
 	srvID := chi.URLParam(r, "serverID")
-	var req struct {
-		Action string `json:"action"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.svc.PowerServer(r.Context(), srvID, req.Action); err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+	s.runIdempotent(w, r, func(rawBody []byte) (int, any, error) {
+		var req struct {
+			Action string `json:"action"`
+		}
+		if err := json.Unmarshal(rawBody, &req); err != nil {
+			return 0, nil, domain.ErrValidation("リクエストJSONの形式が不正です。", nil)
+		}
+		if err := s.svc.PowerServer(r.Context(), srvID, req.Action); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusAccepted, map[string]any{"ok": true}, nil
+	})
 }
 
 func (s *Server) handleExtSuspendServer(w http.ResponseWriter, r *http.Request) {
@@ -411,11 +422,11 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"node_id":      node.ID,
-		"ca_cert_pem":  string(s.svc.CA.CertPEM),
-		"cert_pem":     string(certPEM),
-		"key_pem":      string(keyPEM),
-		"fingerprint":  fp,
+		"node_id":     node.ID,
+		"ca_cert_pem": string(s.svc.CA.CertPEM),
+		"cert_pem":    string(certPEM),
+		"key_pem":     string(keyPEM),
+		"fingerprint": fp,
 	})
 }
 

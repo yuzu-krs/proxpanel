@@ -36,6 +36,7 @@ type Config struct {
 type Container struct {
 	LoginStartup  LoginStartup
 	autoStartOnce sync.Once
+	serverActions [64]sync.Mutex
 
 	Cfg          Config
 	Store        repository.Store

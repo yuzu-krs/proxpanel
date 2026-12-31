@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN curl -fsSL https://proxlane.com/install.sh | sh
 
 COPY --from=go-builder /out/proxpanel /usr/local/bin/proxpanel
+COPY --chmod=0755 deploy/compose-start.sh /usr/local/bin/proxpanel-compose-start
 
 ENV PROXPANEL_DATA_DIR=/var/lib/proxpanel
 ENV PROXPANEL_LISTEN=:8080

@@ -616,19 +616,40 @@ func (r *apiKeyRepo) GetIdempotency(ctx context.Context, keyHash string, now tim
 	return &rec, nil
 }
 
-func (r *apiKeyRepo) SaveIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) error {
-	if rec.CreatedAt.IsZero() {
-		rec.CreatedAt = domain.NowUTC()
-	}
-	_, err := r.s.writer().ExecContext(ctx, `
+func (r *apiKeyRepo) ReserveIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) (bool, error) {
+	result, err := r.s.writer().ExecContext(ctx, `
 		INSERT INTO idempotency_keys (key_hash, api_key_id, request_fingerprint, response_status, response_body_json, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, 0, '', ?, ?)
 		ON CONFLICT(key_hash) DO UPDATE SET
+			request_fingerprint = excluded.request_fingerprint,
 			response_status = excluded.response_status,
 			response_body_json = excluded.response_body_json,
-			expires_at = excluded.expires_at
-	`, rec.KeyHash, rec.APIKeyID, rec.RequestFingerprint, rec.ResponseStatus, rec.ResponseBodyJSON, formatTime(rec.ExpiresAt), formatTime(rec.CreatedAt))
-	return err
+			expires_at = excluded.expires_at,
+			created_at = excluded.created_at
+		WHERE julianday(idempotency_keys.expires_at) <= julianday(excluded.created_at)
+	`, rec.KeyHash, rec.APIKeyID, rec.RequestFingerprint, formatTime(rec.ExpiresAt), formatTime(rec.CreatedAt))
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
+}
+
+func (r *apiKeyRepo) CompleteIdempotency(ctx context.Context, rec *domain.IdempotencyRecord) error {
+	result, err := r.s.writer().ExecContext(ctx, `
+		UPDATE idempotency_keys SET response_status = ?, response_body_json = ?, expires_at = ?
+		WHERE key_hash = ? AND created_at = ? AND response_status = 0
+	`, rec.ResponseStatus, rec.ResponseBodyJSON, formatTime(rec.ExpiresAt), rec.KeyHash, formatTime(rec.CreatedAt))
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		if err != nil {
+			return err
+		}
+		return domain.ErrNoRows
+	}
+	return nil
 }
 
 func (r *apiKeyRepo) PurgeExpiredIdempotency(ctx context.Context, now time.Time) error {

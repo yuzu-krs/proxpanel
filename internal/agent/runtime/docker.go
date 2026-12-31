@@ -425,11 +425,11 @@ func (d *DockerRuntime) StopServer(ctx context.Context, serverID, stopType, stop
 	if timeoutSec <= 0 {
 		timeoutSec = 30
 	}
-	return d.postEmpty(ctx, "/containers/"+name+"/stop?t="+strconv.Itoa(timeoutSec))
+	return d.postEmpty(ctx, "/containers/"+name+"/stop?t="+strconv.Itoa(timeoutSec), http.StatusNotModified, http.StatusNotFound)
 }
 
 func (d *DockerRuntime) KillServer(ctx context.Context, serverID string) error {
-	return d.postEmpty(ctx, "/containers/"+containerNameFor(serverID)+"/kill")
+	return d.postEmpty(ctx, "/containers/"+containerNameFor(serverID)+"/kill", http.StatusConflict, http.StatusNotFound)
 }
 
 func (d *DockerRuntime) WriteStdin(ctx context.Context, serverID, command string) error {
@@ -511,18 +511,23 @@ func (d *DockerRuntime) inspectBridgeIP(ctx context.Context, cid string) (string
 	return "", fmt.Errorf("docker container has no isolated bridge IP")
 }
 
-func (d *DockerRuntime) postEmpty(ctx context.Context, path string) error {
+func (d *DockerRuntime) postEmpty(ctx context.Context, path string, accepted ...int) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, d.apiURL(path), nil)
 	resp, err := d.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotModified && resp.StatusCode != http.StatusNotFound {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("docker %s HTTP %d: %s", path, resp.StatusCode, string(b))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
 	}
-	return nil
+	for _, status := range accepted {
+		if resp.StatusCode == status {
+			return nil
+		}
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return fmt.Errorf("docker %s HTTP %d: %s", path, resp.StatusCode, string(b))
 }
 
 func (d *DockerRuntime) deleteContainerByName(ctx context.Context, nameOrID string) error {
@@ -531,7 +536,11 @@ func (d *DockerRuntime) deleteContainerByName(ctx context.Context, nameOrID stri
 	if err != nil {
 		return err
 	}
-	_ = resp.Body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("docker remove container HTTP %d: %s", resp.StatusCode, string(b))
+	}
 	return nil
 }
 

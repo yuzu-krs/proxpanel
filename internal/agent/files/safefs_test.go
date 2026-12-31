@@ -56,7 +56,7 @@ func TestSafeFSConfinementCompressionAndBackup(t *testing.T) {
 	if err := sfs.Mutate("delete", "/server.properties", ""); err != nil {
 		t.Fatalf("delete file: %v", err)
 	}
-	if err := sfs.RestoreFromTarGz(bkPath, 100); err != nil {
+	if err := sfs.RestoreFromTarGz(bkPath, 100, nil); err != nil {
 		t.Fatalf("restore backup: %v", err)
 	}
 	if _, err := sfs.ReadBytes("/server.properties", 4096); err != nil {

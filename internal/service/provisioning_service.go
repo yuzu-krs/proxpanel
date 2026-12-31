@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzu-krs/proxpanel/internal/domain"
+	"github.com/yuzu-krs/proxpanel/internal/repository"
 	"github.com/yuzu-krs/proxpanel/internal/security"
 )
 
@@ -124,41 +125,47 @@ func (c *Container) AuthenticateExternalKey(ctx context.Context, rawToken, clien
 	return rec, nil
 }
 
-// CheckIdempotency checks if an Idempotency-Key has already been processed for apiKeyID within 24h.
-func (c *Container) CheckIdempotency(ctx context.Context, apiKeyID, idemKey, method, path string, rawBody []byte) (*domain.IdempotencyRecord, string, error) {
-	idemKey = strings.TrimSpace(idemKey)
+// BeginIdempotentRequest reserves the operation before it can have side effects.
+// A returned record with status zero belongs to this request.
+func (c *Container) BeginIdempotentRequest(ctx context.Context, apiKeyID, idemKey, method, path string, rawBody []byte) (*domain.IdempotencyRecord, error) {
 	if idemKey == "" {
-		return nil, "", nil
+		return nil, nil
 	}
-	compositeHash := security.SHA256Hex(apiKeyID + ":" + idemKey)
-	fingerprint := security.SHA256Hex(method + ":" + path + ":" + string(rawBody))
-
-	existing, err := c.Store.APIKeys().GetIdempotency(ctx, compositeHash, domain.NowUTC())
-	if err != nil {
-		if errors.Is(err, domain.ErrNoRows) {
-			return nil, fingerprint, nil
-		}
-		return nil, "", err
-	}
-	if existing.RequestFingerprint != fingerprint {
-		return nil, "", domain.NewError(422, "IDEMPOTENCY_KEY_CONFLICT", "同一の Idempotency-Key で異なるリクエスト内容が送信されました。", nil)
-	}
-	return existing, fingerprint, nil
-}
-
-func (c *Container) StoreIdempotency(ctx context.Context, apiKeyID, idemKey, fingerprint string, status int, respBody []byte) {
-	idemKey = strings.TrimSpace(idemKey)
-	if idemKey == "" || status >= 500 {
-		return
-	}
-	_ = c.Store.APIKeys().SaveIdempotency(ctx, &domain.IdempotencyRecord{
+	now := domain.NowUTC()
+	record := &domain.IdempotencyRecord{
 		KeyHash:            security.SHA256Hex(apiKeyID + ":" + idemKey),
 		APIKeyID:           apiKeyID,
-		RequestFingerprint: fingerprint,
-		ResponseStatus:     status,
-		ResponseBodyJSON:   string(respBody),
-		ExpiresAt:          domain.NowUTC().Add(24 * time.Hour),
+		RequestFingerprint: security.SHA256Hex(method + ":" + path + ":" + string(rawBody)),
+		CreatedAt:          now,
+		ExpiresAt:          now.Add(24 * time.Hour),
+	}
+	err := c.Store.WithTx(ctx, func(tx repository.Store) error {
+		keys := tx.APIKeys()
+		reserved, err := keys.ReserveIdempotency(ctx, record)
+		if err != nil || reserved {
+			return err
+		}
+		existing, err := keys.GetIdempotency(ctx, record.KeyHash, now)
+		if err != nil {
+			return err
+		}
+		if existing.RequestFingerprint != record.RequestFingerprint {
+			return domain.NewError(422, "IDEMPOTENCY_KEY_CONFLICT", "同一の Idempotency-Key で異なるリクエスト内容が送信されました。", nil)
+		}
+		if existing.ResponseStatus == 0 {
+			return domain.ErrConflict("IDEMPOTENCY_IN_PROGRESS", "この Idempotency-Key の処理結果はまだ確定していません。", nil)
+		}
+		record = existing
+		return nil
 	})
+	return record, err
+}
+
+func (c *Container) CompleteIdempotentRequest(ctx context.Context, record *domain.IdempotencyRecord, status int, respBody []byte) error {
+	record.ResponseStatus = status
+	record.ResponseBodyJSON = string(respBody)
+	record.ExpiresAt = domain.NowUTC().Add(24 * time.Hour)
+	return c.Store.APIKeys().CompleteIdempotency(ctx, record)
 }
 
 // --- Outbound Signed Webhooks ---

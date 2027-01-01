@@ -8,6 +8,7 @@ export const dict = {
   ja: {
     dashboard: 'サーバー一覧',
     startup: '起動設定',
+    publishing: '公開設定',
     autoStartServer: 'Proxpanel 起動時にこのサーバーを自動起動',
     users: 'ユーザー管理',
     integrations: 'API・通知連携',
@@ -41,6 +42,7 @@ export const dict = {
   en: {
     dashboard: 'Servers',
     startup: 'Startup Settings',
+    publishing: 'Publishing',
     autoStartServer: 'Start this server when Proxpanel starts',
     users: 'User Management',
     integrations: 'API & Alerts',

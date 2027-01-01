@@ -222,19 +222,19 @@ type ProxlaneDoctorCheck struct {
 }
 
 type ProxlaneDoctorReport struct {
-	CheckedAt          time.Time             `json:"checked_at"`
-	CLIDetected        bool                  `json:"cli_detected"`
-	CLIVersion         string                `json:"cli_version"`
-	TokenConfigured    bool                  `json:"token_configured"`
-	APIReachable       bool                  `json:"api_reachable"`
-	APILatencyMs       int64                 `json:"api_latency_ms"`
-	PlanName           string                `json:"plan_name"`
-	QuotaHealthy       bool                  `json:"quota_healthy"`
-	BandwidthHealthy   bool                  `json:"bandwidth_healthy"`
-	ExternalAPIListen  string                `json:"external_api_listen"`
-	ExternalAPITunnel  string                `json:"external_api_tunnel_status"`
-	SummaryStatus      string                `json:"summary_status"` // healthy | warning | error
-	Checks             []ProxlaneDoctorCheck `json:"checks"`
+	CheckedAt         time.Time             `json:"checked_at"`
+	CLIDetected       bool                  `json:"cli_detected"`
+	CLIVersion        string                `json:"cli_version"`
+	TokenConfigured   bool                  `json:"token_configured"`
+	APIReachable      bool                  `json:"api_reachable"`
+	APILatencyMs      int64                 `json:"api_latency_ms"`
+	PlanName          string                `json:"plan_name"`
+	QuotaHealthy      bool                  `json:"quota_healthy"`
+	BandwidthHealthy  bool                  `json:"bandwidth_healthy"`
+	ExternalAPIListen string                `json:"external_api_listen"`
+	ExternalAPITunnel string                `json:"external_api_tunnel_status"`
+	SummaryStatus     string                `json:"summary_status"` // healthy | warning | error
+	Checks            []ProxlaneDoctorCheck `json:"checks"`
 }
 
 type ProxlaneOverview struct {
@@ -264,6 +264,8 @@ type ProxlaneOverview struct {
 	LastSyncedAt          *time.Time            `json:"last_synced_at,omitempty"`
 	ReservedEndpoints     []ReservedEndpoint    `json:"reserved_endpoints,omitempty"`
 	ExternalAPITunnel     *ExternalAPITunnel    `json:"external_api_tunnel,omitempty"`
+	PanelListen           *string               `json:"panel_listen,omitempty"`
+	ExternalAPIListen     *string               `json:"external_api_listen,omitempty"`
 	ActiveSessions        []ActiveTunnelSession `json:"active_sessions,omitempty"`
 }
 

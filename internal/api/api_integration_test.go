@@ -14,6 +14,7 @@ import (
 	"github.com/yuzu-krs/proxpanel/internal/agent/runtime"
 	"github.com/yuzu-krs/proxpanel/internal/api"
 	"github.com/yuzu-krs/proxpanel/internal/api/ws"
+	"github.com/yuzu-krs/proxpanel/internal/domain"
 	"github.com/yuzu-krs/proxpanel/internal/nodegateway/inprocess"
 	"github.com/yuzu-krs/proxpanel/internal/proxlane"
 	"github.com/yuzu-krs/proxpanel/internal/repository/sqlite"
@@ -53,6 +54,8 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 			AllInOne:           true,
 			MockProxlane:       true,
 			ProxlaneCLIVersion: "v0.1.76",
+			PanelListen:        "127.0.0.1:8080",
+			ExternalAPIListen:  "127.0.0.1:8081",
 		},
 		store,
 		cipher,
@@ -283,15 +286,38 @@ func TestFullAPIFlow_Setup_Proxlane_ExternalProvisioning_Suspend(t *testing.T) {
 		t.Fatalf("proxlane sync failed: status=%v err=%v", syncResp.StatusCode, err)
 	}
 	var syncOv struct {
-		ExternalActiveTunnels int `json:"external_active_tunnels"`
+		ExternalActiveTunnels int                       `json:"external_active_tunnels"`
+		PanelListen           string                    `json:"panel_listen"`
+		ExternalAPIListen     string                    `json:"external_api_listen"`
+		ReservedEndpoints     []domain.ReservedEndpoint `json:"reserved_endpoints"`
 	}
 	_ = json.NewDecoder(syncResp.Body).Decode(&syncOv)
 	_ = syncResp.Body.Close()
 	if syncOv.ExternalActiveTunnels != 1 {
 		t.Fatalf("expected external_active_tunnels=1 (excluding proxpanel-extapi), got %d", syncOv.ExternalActiveTunnels)
 	}
+	if syncOv.PanelListen != "127.0.0.1:8080" || syncOv.ExternalAPIListen != "127.0.0.1:8081" {
+		t.Fatalf("unexpected publishing listeners: panel=%q, API=%q", syncOv.PanelListen, syncOv.ExternalAPIListen)
+	}
 
 	// Step G: Verify 3-mode Control-Plane Proxlane HTTP Tunnel (external_api -> full_panel -> off) & run Proxlane Doctor
+	var reservedHTTPID string
+	for _, ep := range syncOv.ReservedEndpoints {
+		if ep.Protocol == "http" {
+			reservedHTTPID = ep.ID
+			break
+		}
+	}
+	if reservedHTTPID == "" {
+		t.Fatal("expected an HTTP reservation")
+	}
+	saveAddress, err := svcContainer.UpdateExternalAPITunnel(ctx, service.UpdateExternalAPITunnelInput{
+		TargetSurface: "off", AssignmentMode: "reserved", ReservedEndpointID: &reservedHTTPID,
+	})
+	if err != nil || saveAddress.Enabled || saveAddress.ReservedEndpointID == nil || *saveAddress.ReservedEndpointID != reservedHTTPID {
+		t.Fatalf("saving a fixed address while unpublished failed: tunnel=%+v err=%v", saveAddress, err)
+	}
+
 	extTunReq, _ := http.NewRequest(http.MethodPut, panelSrv.URL+"/api/v1/admin/proxlane/external-tunnel", bytes.NewReader([]byte(`{"enabled":true,"target_surface":"external_api","assignment_mode":"reserved"}`)))
 	extTunReq.Header.Set("Content-Type", "application/json")
 	for _, ck := range cookies {

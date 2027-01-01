@@ -84,6 +84,8 @@ export interface ProxlaneOverview {
   last_synced_at?: string;
   reserved_endpoints?: ReservedEndpoint[];
   external_api_tunnel?: ExternalAPITunnel;
+  panel_listen?: string;
+  external_api_listen?: string;
   active_sessions?: ActiveTunnelSession[];
 }
 

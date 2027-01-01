@@ -18,6 +18,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
   FileCode,
+  Globe,
   KeyRound,
   LogOut,
   Moon,
@@ -55,6 +56,7 @@ import {
   UsersAdminView,
 } from './components/AdminViews';
 import { useConfirmDialog } from './components/ConfirmModal';
+import { PublishingView } from './components/PublishingView';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -88,6 +90,7 @@ export function App() {
   const isAdmin = user?.global_role === 'admin';
   const navItems = [
     { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
+    { id: 'publishing', label: t.publishing, icon: Globe, adminOnly: true },
     { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
     { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
@@ -388,6 +391,7 @@ export function App() {
               tab={navigation.tab}
               onTabChange={(tab) => navigate({ ...navigation, tab })}
               proxlane={proxlane}
+              runtimeName={runtimeName}
               onBack={() => navigate(mainNavigation('dashboard'))}
               onServerDeleted={() => {
                 replaceWithDashboard();
@@ -395,6 +399,17 @@ export function App() {
                 notify(tr(lang, 'サーバーを削除しました', 'Server deleted'));
               }}
               onGlobalRefresh={refreshData}
+              notify={notify}
+            />
+          )}
+
+          {page === 'publishing' && isAdmin && (
+            <PublishingView
+              lang={lang}
+              proxlane={proxlane}
+              servers={servers}
+              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
+              onRefresh={refreshData}
               notify={notify}
             />
           )}
@@ -420,7 +435,6 @@ export function App() {
               proxlane={proxlane}
               tab={navigation.tab}
               onTabChange={(tab) => navigate({ ...navigation, tab })}
-              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               notify={notify}
             />
           )}
@@ -466,7 +480,6 @@ export function App() {
       {showProxlaneModal && isAdmin && (
         <ProxlaneSettingsModal
           lang={lang}
-          user={user}
           proxlane={proxlane}
           onClose={() => setShowProxlaneModal(false)}
           onRefresh={refreshData}

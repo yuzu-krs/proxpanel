@@ -7,7 +7,6 @@ import {
   Box,
   Button,
   Code,
-  CopyButton,
   Divider,
   FileButton,
   Grid,
@@ -29,9 +28,7 @@ import {
 import {
   Archive,
   ArrowLeft,
-  Check,
   Clock,
-  Copy,
   Download,
   FilePlus,
   FolderOpen,
@@ -65,9 +62,10 @@ import {
 import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
 import { ServerTab, serverTabLabels } from '../navigation';
 import { describeScheduleTiming, formatScheduleDate, scheduleZoneLabel, ScheduleZone } from '../scheduleTiming';
-import { StatusIndicator, TunnelStatusTag } from './DashboardAndWizard';
+import { StatusIndicator } from './DashboardAndWizard';
 import { useConfirmDialog } from './ConfirmModal';
 import { ScheduleForm } from './ScheduleForm';
+import { gamePublicationPort, PublicationAddress, ServerPublishingView } from './PublishingView';
 
 export function ServerDetailView({
   lang,
@@ -76,6 +74,7 @@ export function ServerDetailView({
   tab,
   onTabChange,
   proxlane,
+  runtimeName,
   onBack,
   onServerDeleted,
   onGlobalRefresh,
@@ -87,6 +86,7 @@ export function ServerDetailView({
   tab: ServerTab;
   onTabChange: (tab: ServerTab) => void;
   proxlane: ProxlaneOverview | null;
+  runtimeName: string;
   onBack: () => void;
   onServerDeleted: () => void;
   onGlobalRefresh: () => void;
@@ -248,7 +248,7 @@ export function ServerDetailView({
     );
   }
 
-  const primaryPort = srv.ports.find((p) => p.is_primary) || srv.ports[0];
+  const publishedPort = gamePublicationPort(srv.ports);
 
   const execPower = async (action: string) => {
     try {
@@ -320,87 +320,6 @@ export function ServerDetailView({
     } catch (ex: any) {
       notify(ex.message, true);
     }
-  };
-
-  const execUpdatePortTunnel = async (
-    portId: string,
-    enabled: boolean,
-    mode: 'dynamic' | 'reserved',
-    resId?: string,
-    expiresIn?: string
-  ) => {
-    try {
-      const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}/ports/${portId}/tunnel`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          tunnel_enabled: enabled,
-          assignment_mode: mode,
-          reserved_endpoint_id: mode === 'reserved' ? resId : undefined,
-          expires_in: expiresIn,
-        }),
-      });
-      setSrv(updated);
-      onGlobalRefresh();
-      notify(tr(lang, 'Proxlane 公開設定を更新しました', 'Updated Proxlane tunnel settings'));
-    } catch (ex: any) {
-      notify(ex.message, true);
-    }
-  };
-
-  const updatePortTunnel = (
-    portId: string,
-    enabled: boolean,
-    mode: 'dynamic' | 'reserved',
-    resId?: string,
-    expiresIn?: string
-  ) => {
-    const prevPort = srv.ports.find((p) => p.id === portId);
-    if (srv.status === 'running' && prevPort) {
-      if (prevPort.tunnel_enabled && !enabled) {
-        askConfirm({
-          title: tr(lang, '外部公開トンネルを停止しますか？', 'Disable Public Tunnel?'),
-          message: tr(
-            lang,
-            `稼働中のサーバー「${srv.name}」の外部公開を OFF にします。外部から接続中のプレイヤーは切断されます。`,
-            `Disable public tunnel for running server "${srv.name}"? External players will be disconnected.`
-          ),
-          confirmLabel: tr(lang, '公開を停止する', 'Disable Tunnel'),
-          color: 'yellow',
-          onConfirm: () => execUpdatePortTunnel(portId, false, mode, resId, expiresIn),
-        });
-        return;
-      }
-      if (!prevPort.tunnel_enabled && enabled) {
-        const target = `${prevPort.protocol.toUpperCase()} ${prevPort.container_port}`;
-        askConfirm({
-          title: tr(lang, '外部公開トンネルを開始しますか？', 'Enable Public Tunnel?'),
-          message: tr(
-            lang,
-            `稼働中のサーバー「${srv.name}」の ${target} を Proxlane 経由で外部公開します。`,
-            `Publish ${target} on running server "${srv.name}" via Proxlane?`
-          ),
-          confirmLabel: tr(lang, '公開を開始する', 'Enable Tunnel'),
-          color: 'teal',
-          onConfirm: () => execUpdatePortTunnel(portId, true, mode, resId, expiresIn),
-        });
-        return;
-      }
-      if (prevPort.tunnel_enabled && enabled && prevPort.assignment_mode !== mode) {
-        askConfirm({
-          title: tr(lang, '公開アドレス割当方式を切り替えますか？', 'Switch Tunnel Assignment Mode?'),
-          message: tr(
-            lang,
-            '稼働中に割当方式（自動動的 ⇄ 予約固定枠）を変更すると、トンネルが再接続され公開アドレスが変わります。',
-            'Switching assignment mode while running will reconnect the tunnel and change its public address.'
-          ),
-          confirmLabel: tr(lang, '切り替える', 'Switch Mode'),
-          color: 'yellow',
-          onConfirm: () => execUpdatePortTunnel(portId, enabled, mode, resId, expiresIn),
-        });
-        return;
-      }
-    }
-    execUpdatePortTunnel(portId, enabled, mode, resId, expiresIn);
   };
 
   const openEditor = async (entry: FileEntry) => {
@@ -503,72 +422,15 @@ export function ServerDetailView({
           </Group>
         </Group>
 
-        {primaryPort && (
+        {tab !== 'publishing' && (
           <>
             <Divider my="sm" />
-            <Group justify="space-between" wrap="wrap" gap="xs">
-              <Group gap="xs">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
-                  {t.publicAddress}:
-                </Text>
-                {primaryPort.tunnel_enabled ? (
-                  <>
-                    <Code className="mono-num" fw={600}>
-                      {primaryPort.public_address ||
-                        tr(lang, '起動時に割当...', 'allocating on boot...')}
-                    </Code>
-                    {primaryPort.public_address && (
-                      <CopyButton value={primaryPort.public_address} timeout={1500}>
-                        {({ copied, copy }) => (
-                          <Button
-                            size="compact-xs"
-                            variant="light"
-                            leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                            onClick={copy}
-                          >
-                            {copied ? t.copied : t.copy}
-                          </Button>
-                        )}
-                      </CopyButton>
-                    )}
-                    <TunnelStatusTag status={primaryPort.tunnel_status} lang={lang} />
-                    {primaryPort.last_error_message && (
-                      <Text size="xs" c="red">
-                        {primaryPort.last_error_message}
-                      </Text>
-                    )}
-                  </>
-                ) : (
-                  <Badge color="gray" variant="outline">
-                    {tr(lang, '公開無効', 'TUNNEL DISABLED')}
-                  </Badge>
-                )}
-              </Group>
-
-              <Group gap="xs">
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  color="gray"
-                  leftSection={<Sliders size={11} />}
-                  onClick={() => onTabChange('settings')}
-                >
-                  {tr(lang, '固定枠・期限設定', 'Port & Expiry')}
-                </Button>
-                <Switch
-                  size="xs"
-                  label={`${t.externalPublish} (${primaryPort.protocol.toUpperCase()}:${primaryPort.container_port})`}
-                  checked={primaryPort.tunnel_enabled}
-                  onChange={(ev) =>
-                    updatePortTunnel(
-                      primaryPort.id,
-                      ev.currentTarget.checked,
-                      primaryPort.assignment_mode,
-                      primaryPort.reserved_endpoint_id
-                    )
-                  }
-                />
-              </Group>
+            <Group justify="space-between" gap="xs">
+              <PublicationAddress lang={lang} enabled={publishedPort?.tunnel_enabled ?? false}
+                address={publishedPort?.public_address} status={publishedPort?.tunnel_status} />
+              <Button size="compact-xs" variant="default" leftSection={<Globe size={13} />} onClick={() => onTabChange('publishing')}>
+                {t.publishing}
+              </Button>
             </Group>
           </>
         )}
@@ -591,6 +453,9 @@ export function ServerDetailView({
           </Tabs.Tab>
           <Tabs.Tab value="members" leftSection={<Users size={14} />}>
             {t[serverTabLabels.members]}
+          </Tabs.Tab>
+          <Tabs.Tab value="publishing" leftSection={<Globe size={14} />}>
+            {t[serverTabLabels.publishing]}
           </Tabs.Tab>
           <Tabs.Tab value="settings" leftSection={<Sliders size={14} />}>
             {t[serverTabLabels.settings]}
@@ -1551,152 +1416,23 @@ export function ServerDetailView({
           </Stack>
         </Tabs.Panel>
 
-        {/* Tab 6: Unified Settings (Proxlane Ports, Startup Vars, Lifecycle) */}
+        <Tabs.Panel value="publishing" pt="md">
+          <ServerPublishingView
+            lang={lang}
+            user={user}
+            server={srv}
+            proxlane={proxlane}
+            runtimeName={runtimeName}
+            notify={notify}
+            onSaved={(updated) => {
+              setSrv(updated);
+              onGlobalRefresh();
+            }}
+          />
+        </Tabs.Panel>
+
         <Tabs.Panel value="settings" pt="md">
           <Stack gap="md">
-            {/* 1. Proxlane Port & Tunnel Settings */}
-            <Paper p="sm">
-              <Group gap={6} mb="xs" px={4}>
-                <Globe size={15} color="var(--mantine-color-teal-5)" />
-                <Text fw={600} size="sm">
-                  {tr(
-                    lang,
-                    'Proxlane 公開・ポート割当設定',
-                    'Proxlane Tunnel & Port Configuration'
-                  )}
-                </Text>
-              </Group>
-              <Table.ScrollContainer minWidth={760}>
-                <Table>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>{tr(lang, 'ポート名', 'PORT NAME')}</Table.Th>
-                      <Table.Th w={110}>{tr(lang, '内部ポート', 'CONTAINER')}</Table.Th>
-                      <Table.Th>{tr(lang, '公開アドレス', 'PUBLIC ADDRESS')}</Table.Th>
-                      <Table.Th w={145}>{tr(lang, '割当モード', 'MODE')}</Table.Th>
-                      <Table.Th w={200}>{tr(lang, '固定エンドポイント', 'RESERVED ENDPOINT')}</Table.Th>
-                      <Table.Th w={140}>{tr(lang, '公開期限', 'EXPIRY')}</Table.Th>
-                      <Table.Th ta="right" w={90}>
-                        {tr(lang, '公開', 'PUBLISH')}
-                      </Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {srv.ports.map((p) => {
-                      const matchingEps = (proxlane?.reserved_endpoints || []).filter(
-                        (ep) =>
-                          ep.protocol === p.protocol &&
-                          (!ep.assigned_server_id || ep.assigned_server_id === srv.id)
-                      );
-                      return (
-                        <Table.Tr key={p.id}>
-                          <Table.Td>
-                            <Text size="xs" fw={600}>
-                              {p.name}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td>
-                            <Code className="mono-num">
-                              {p.protocol.toUpperCase()}:{p.container_port}
-                            </Code>
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={6} wrap="nowrap">
-                              <Text size="xs" className="mono-num">
-                                {p.public_address || '-'}
-                              </Text>
-                              <TunnelStatusTag status={p.tunnel_status} lang={lang} />
-                            </Group>
-                          </Table.Td>
-                          <Table.Td>
-                            <Select
-                              value={p.assignment_mode}
-                              onChange={(v) =>
-                                v &&
-                                updatePortTunnel(
-                                  p.id,
-                                  p.tunnel_enabled,
-                                  v as 'dynamic' | 'reserved',
-                                  p.reserved_endpoint_id,
-                                  p.expires_in
-                                )
-                              }
-                              data={[
-                                { value: 'dynamic', label: tr(lang, '動的ポート', 'Dynamic') },
-                                { value: 'reserved', label: tr(lang, '予約固定枠', 'Reserved') },
-                              ]}
-                            />
-                          </Table.Td>
-                          <Table.Td>
-                            {p.assignment_mode === 'reserved' ? (
-                              <Select
-                                placeholder={tr(lang, '自動割当', 'Auto-select')}
-                                value={p.reserved_endpoint_id || ''}
-                                onChange={(v) =>
-                                  updatePortTunnel(
-                                    p.id,
-                                    p.tunnel_enabled,
-                                    'reserved',
-                                    v || undefined,
-                                    p.expires_in
-                                  )
-                                }
-                                data={matchingEps.map((ep) => ({
-                                  value: ep.id,
-                                  label: `${ep.public_host}:${ep.remote_port}`,
-                                }))}
-                              />
-                            ) : (
-                              <Text size="xs" c="dimmed">
-                                {tr(lang, '起動ごとに自動割当', 'Random Ephemeral')}
-                              </Text>
-                            )}
-                          </Table.Td>
-                          <Table.Td>
-                            <Select
-                              value={p.expires_in || ''}
-                              onChange={(v) =>
-                                updatePortTunnel(
-                                  p.id,
-                                  p.tunnel_enabled,
-                                  p.assignment_mode,
-                                  p.reserved_endpoint_id,
-                                  v || ''
-                                )
-                              }
-                              data={[
-                                { value: '', label: tr(lang, '無期限', 'Unlimited') },
-                                { value: '1h', label: tr(lang, '1時間 (1h)', '1 hour (1h)') },
-                                { value: '3h', label: tr(lang, '3時間 (3h)', '3 hours (3h)') },
-                                { value: '6h', label: tr(lang, '6時間 (6h)', '6 hours (6h)') },
-                                { value: '24h', label: tr(lang, '24時間 (24h)', '24 hours (24h)') },
-                                { value: '7d', label: tr(lang, '7日間 (7d)', '7 days (7d)') },
-                              ]}
-                            />
-                          </Table.Td>
-                          <Table.Td ta="right">
-                            <Switch
-                              size="xs"
-                              checked={p.tunnel_enabled}
-                              onChange={(ev) =>
-                                updatePortTunnel(
-                                  p.id,
-                                  ev.currentTarget.checked,
-                                  p.assignment_mode,
-                                  p.reserved_endpoint_id,
-                                  p.expires_in
-                                )
-                              }
-                            />
-                          </Table.Td>
-                        </Table.Tr>
-                      );
-                    })}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
-            </Paper>
-
             {/* 2. Startup Parameters & Auto-Recovery */}
             <Paper p="md">
               <Text fw={600} size="sm" mb="sm">

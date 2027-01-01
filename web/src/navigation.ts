@@ -1,6 +1,6 @@
 import { Lang, tr } from './i18n';
 
-const mainPages = ['dashboard', 'startup', 'integrations', 'templates', 'audit', 'account'] as const;
+const mainPages = ['dashboard', 'publishing', 'startup', 'integrations', 'templates', 'audit', 'account'] as const;
 export type MainPage = (typeof mainPages)[number];
 
 export const serverTabLabels = {
@@ -8,6 +8,7 @@ export const serverTabLabels = {
   files: 'files',
   backups: 'backups',
   schedules: 'schedules',
+  publishing: 'publishing',
   members: 'subusers',
   settings: 'settings',
 } as const;

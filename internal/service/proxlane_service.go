@@ -68,6 +68,8 @@ func (c *Container) GetProxlaneOverview(ctx context.Context, includeAdminDetails
 
 	if includeAdminDetails {
 		ov.TokenMasked = cfg.TokenMasked
+		ov.PanelListen = &c.Cfg.PanelListen
+		ov.ExternalAPIListen = &c.Cfg.ExternalAPIListen
 		if extTun, err := c.Store.Proxlane().GetExternalAPITunnel(ctx); err == nil {
 			extTun.LocalListenAddr = c.resolveControlPlaneListenAddr(extTun.TargetSurface)
 			ov.ExternalAPITunnel = extTun
@@ -506,35 +508,34 @@ func (c *Container) UpdateExternalAPITunnel(ctx context.Context, in UpdateExtern
 			cur.PublicURL = ""
 		}
 
+		if mode == "reserved" && in.ReservedEndpointID != nil && *in.ReservedEndpointID != "" {
+			ep, epErr := tx.Proxlane().GetReservedEndpointByID(ctx, *in.ReservedEndpointID)
+			if epErr != nil {
+				return domain.ErrNotFound("予約HTTPエンドポイント")
+			}
+			if ep.Protocol != "http" {
+				return domain.ErrValidation("パネル・外部API公開には HTTP プロトコルの予約エンドポイントを指定してください。", nil)
+			}
+			if ep.AssignedServerID != nil && *ep.AssignedServerID != "__external_api__" {
+				return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "この予約エンドポイントは既に使用中です。", nil)
+			}
+			cur.ReservedEndpointID = &ep.ID
+		}
+
 		if enabled {
 			pseudoPorts := []domain.ServerPort{{Protocol: "http", TunnelEnabled: true}}
 			if err := c.validateTunnelQuotaTx(ctx, tx, "__external_api__", pseudoPorts); err != nil {
 				return err
 			}
 
-			if mode == "reserved" {
-				if in.ReservedEndpointID != nil && *in.ReservedEndpointID != "" {
-					ep, epErr := tx.Proxlane().GetReservedEndpointByID(ctx, *in.ReservedEndpointID)
-					if epErr != nil {
-						return domain.ErrNotFound("予約HTTPエンドポイント")
-					}
-					if ep.Protocol != "http" {
-						return domain.ErrValidation("パネル・外部API公開には HTTP プロトコルの予約エンドポイントを指定してください。", nil)
-					}
-					if ep.AssignedServerID != nil && *ep.AssignedServerID != "__external_api__" {
-						return domain.ErrConflict("RESERVED_ENDPOINT_IN_USE", "この予約エンドポイントは既に使用中です。", nil)
-					}
-					cur.ReservedEndpointID = &ep.ID
-				} else {
-					if cur.ReservedEndpointID == nil {
-						freeEp, freeErr := tx.Proxlane().FindFirstFreeReservedEndpoint(ctx, "http")
-						if freeErr != nil {
-							return domain.ErrConflict("PROXLANE_RESERVED_SLOT_EXHAUSTED", "利用可能な予約HTTPエンドポイントの空き枠がありません（Proxlaneダッシュボードで予約して同期するか、動的モードを選択してください）。", nil)
-						}
-						cur.ReservedEndpointID = &freeEp.ID
-					}
+			if mode == "reserved" && cur.ReservedEndpointID == nil {
+				freeEp, freeErr := tx.Proxlane().FindFirstFreeReservedEndpoint(ctx, "http")
+				if freeErr != nil {
+					return domain.ErrConflict("PROXLANE_RESERVED_SLOT_EXHAUSTED", "利用可能な予約HTTPエンドポイントの空き枠がありません（Proxlaneダッシュボードで予約して同期するか、動的モードを選択してください）。", nil)
 				}
-			} else {
+				cur.ReservedEndpointID = &freeEp.ID
+			}
+			if mode != "reserved" {
 				cur.ReservedEndpointID = nil
 			}
 			cur.TunnelStatus = domain.TunnelStatusStarting

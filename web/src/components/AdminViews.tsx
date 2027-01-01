@@ -23,7 +23,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Bell, Check, Copy, FileCode, Globe, KeyRound, Send, Settings, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, FileCode, KeyRound, Send, Settings, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
@@ -36,9 +36,9 @@ import {
   WebhookEndpoint,
 } from '../types';
 import { dict, formatDateTime, Lang, tr } from '../i18n';
-import { IntegrationTab, integrationTabLabel } from '../navigation';
+import { IntegrationTab, integrationTabLabel, navigationHref } from '../navigation';
 import { useConfirmDialog } from './ConfirmModal';
-import { TunnelStatusTag } from './DashboardAndWizard';
+import { PublicationAddress } from './PublishingView';
 
 // --- 1. Users Admin Table ---
 
@@ -389,14 +389,12 @@ export function IntegrationsAdminView({
   proxlane,
   tab,
   onTabChange,
-  onOpenProxlaneSettings,
   notify,
 }: {
   lang?: Lang;
   proxlane: ProxlaneOverview | null;
   tab: IntegrationTab;
   onTabChange: (tab: IntegrationTab) => void;
-  onOpenProxlaneSettings: () => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
@@ -505,56 +503,17 @@ export function IntegrationsAdminView({
         {/* Sub-tab 1: API Keys & Tokens */}
         <Tabs.Panel value="api" pt="md">
           <Stack gap="md">
-            {/* Compact 1-Row Endpoint Status Link (Actual config lives in Proxlane Settings Modal) */}
             <Paper p="sm">
-              <Group justify="space-between" wrap="wrap" gap="xs">
-                <Group gap="xs">
-                  <Globe size={15} color="var(--mantine-color-teal-5)" />
-                  <Text size="xs" fw={600}>
-                    {tr(lang, '外部プロビジョニング API エンドポイント:', 'External API Endpoint:')}
-                  </Text>
-                  {extTunnel?.enabled ? (
-                    <>
-                      <Code className="mono-num">
-                        {extTunnel.public_url
-                          ? `${extTunnel.public_url}/api/external/v1`
-                          : tr(lang, '割当中...', 'allocating...')}
-                      </Code>
-                      <TunnelStatusTag status={extTunnel.tunnel_status} lang={lang} />
-                      <Badge size="xs" color="gray" variant="outline">
-                        {extTunnel.target_surface === 'full_panel'
-                          ? tr(lang, 'パネル全体公開中', 'Full Panel Mode')
-                          : tr(lang, '外部APIのみ公開', 'API-Only Mode')}
-                      </Badge>
-                    </>
-                  ) : (
-                    <Badge size="xs" color="gray" variant="outline">
-                      {tr(lang, 'LAN内のみ (127.0.0.1:8081)', 'LAN Only (127.0.0.1:8081)')}
-                    </Badge>
-                  )}
-                </Group>
-
-                <Group gap={6}>
-                  {extTunnel?.enabled && extTunnel.public_url && (
-                    <CopyButton value={`${extTunnel.public_url}/api/external/v1`}>
-                      {({ copied, copy }) => (
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                          onClick={copy}
-                        >
-                          {copied
-                            ? tr(lang, 'コピー済み', 'Copied')
-                            : tr(lang, 'ベースURLコピー', 'Copy Base URL')}
-                        </Button>
-                      )}
-                    </CopyButton>
-                  )}
-                  <Button size="compact-xs" variant="default" onClick={onOpenProxlaneSettings}>
-                    {tr(lang, '公開モード設定', 'Configure Tunnel')}
-                  </Button>
-                </Group>
+              <Group justify="space-between" gap="xs">
+                <Stack gap={4}>
+                  <Text size="sm" fw={600}>{tr(lang, '外部APIの接続先', 'External API address')}</Text>
+                  <PublicationAddress lang={lang} enabled={extTunnel?.enabled ?? false}
+                    status={extTunnel?.tunnel_status}
+                    address={extTunnel?.public_url ? extTunnel.public_url + '/api/external/v1' : undefined} />
+                </Stack>
+                <Button component="a" href={navigationHref({ page: 'publishing' })} variant="default">
+                  {dict[lang].publishing}
+                </Button>
               </Group>
             </Paper>
 

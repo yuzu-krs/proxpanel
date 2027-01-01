@@ -31,6 +31,17 @@ body {
   min-width: 35rem;
 }
 
+.publication-advanced summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.publication-server-row {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding-top: var(--mantine-spacing-sm);
+}
+
 .dashboard-server-list {
   container-type: inline-size;
 }

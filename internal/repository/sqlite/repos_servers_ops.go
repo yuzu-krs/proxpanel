@@ -504,6 +504,11 @@ func (r *backupRepo) Delete(ctx context.Context, id string) error {
 	return err
 }
 
+func (r *backupRepo) FailInterrupted(ctx context.Context) error {
+	_, err := r.s.writer().ExecContext(ctx, `UPDATE backups SET status = 'failed' WHERE status = 'creating'`)
+	return err
+}
+
 // --- APIKeyRepository ---
 
 type apiKeyRepo struct{ s *Store }

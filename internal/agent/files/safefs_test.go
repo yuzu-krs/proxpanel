@@ -1,12 +1,56 @@
 package files_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yuzu-krs/proxpanel/internal/agent/files"
 )
+
+func TestSnapshotExcludesOnlyMinecraftSessionLock(t *testing.T) {
+	sfs, err := files.NewSafeFS(filepath.Join(t.TempDir(), "server"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		"world/level.dat":     "world metadata",
+		"world/session.lock":  "Minecraft lock",
+		"config/session.lock": "regular server file",
+	} {
+		if err := sfs.WriteBytes(path, []byte(content), 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "snapshot.tar.gz")
+	if size, sum, err := sfs.ArchiveEntireDirToTarGz(archive); size == 0 || len(sum) != 64 || err != nil {
+		t.Fatalf("archive: size=%d checksum=%q err=%v", size, sum, err)
+	}
+	if err := sfs.RestoreFromTarGz(archive, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(sfs.BaseDir(), "world", "session.lock")); !os.IsNotExist(err) {
+		t.Fatalf("Minecraft lock should be absent after restore: %v", err)
+	}
+	if data, err := sfs.ReadBytes("config/session.lock", 1024); err != nil || string(data) != "regular server file" {
+		t.Fatalf("unrelated file should be preserved: %q, %v", data, err)
+	}
+
+	// A failed publish of the archive must leave no partial output in the backup directory.
+	occupied := filepath.Join(dir, "occupied.tar.gz")
+	if err := os.Mkdir(occupied, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sfs.ArchiveEntireDirToTarGz(occupied); err == nil {
+		t.Fatal("expected an error when the destination is a directory")
+	}
+	if parts, err := filepath.Glob(filepath.Join(dir, ".snapshot-*.tmp")); err != nil || len(parts) != 0 {
+		t.Fatalf("unexpected partial archives: %v, %v", parts, err)
+	}
+}
 
 func TestSafeFSConfinementCompressionAndBackup(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "srv-data")

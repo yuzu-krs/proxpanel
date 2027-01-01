@@ -629,15 +629,27 @@ func (c *Container) CreateBackup(ctx context.Context, serverID, name string) (*d
 		StorageDriver: "local",
 		Status:        "creating",
 	}
-	if err := c.Store.Backups().Create(ctx, bk); err != nil {
+	if err := c.Store.WithTx(ctx, func(tx repository.Store) error {
+		list, err := tx.Backups().ListByServer(ctx, srv.ID)
+		if err != nil {
+			return err
+		}
+		for _, item := range list {
+			if item.Status == "creating" {
+				return domain.ErrConflict("BACKUP_IN_PROGRESS", "このサーバーのスナップショットを作成中です。", nil)
+			}
+		}
+		return tx.Backups().Create(ctx, bk)
+	}); err != nil {
 		return nil, err
 	}
 
+	// Once creation starts, finish recording its result even if the browser disconnects.
+	ctx = context.WithoutCancel(ctx)
 	path, size, sum, err := c.Gateway.CreateLocalBackup(ctx, srv.NodeID, srv.ID, bk.ID)
 	if err != nil {
 		bk.Status = "failed"
-		_ = c.Store.Backups().Update(ctx, bk)
-		return nil, err
+		return nil, errors.Join(err, c.Store.Backups().Update(ctx, bk))
 	}
 	now := domain.NowUTC()
 	bk.StoragePath = path
@@ -703,6 +715,9 @@ func (c *Container) DeleteBackup(ctx context.Context, serverID, backupID string)
 	}
 	if bk.IsLocked {
 		return domain.ErrConflict("BACKUP_LOCKED", "ロック保護されているバックアップは削除できません。", nil)
+	}
+	if bk.Status == "creating" {
+		return domain.ErrConflict("BACKUP_IN_PROGRESS", "作成中のバックアップは削除できません。", nil)
 	}
 	_ = c.Gateway.DeleteLocalBackup(ctx, srv.NodeID, bk.StoragePath)
 	return c.Store.Backups().Delete(ctx, bk.ID)

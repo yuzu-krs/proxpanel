@@ -32,7 +32,6 @@ import {
   FilePlus,
   FolderOpen,
   FolderPlus,
-  Lock,
   Play,
   Plus,
   RefreshCw,
@@ -41,14 +40,12 @@ import {
   Square,
   Terminal,
   Trash2,
-  Unlock,
   Upload,
   Users,
   Zap,
 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
-  Backup,
   FileEntry,
   ProxlaneOverview,
   Schedule,
@@ -64,6 +61,7 @@ import { StatusIndicator } from './DashboardAndWizard';
 import { useConfirmDialog } from './ConfirmModal';
 import { ScheduleForm } from './ScheduleForm';
 import { ServerPublishingView } from './PublishingView';
+import { ServerBackupsView } from './ServerBackupsView';
 
 export function ServerDetailView({
   lang,
@@ -111,8 +109,6 @@ export function ServerDetailView({
   const [createItemName, setCreateItemName] = useState('');
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
-  const [backups, setBackups] = useState<Backup[]>([]);
-  const [backupName, setBackupName] = useState('');
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [scheduleZone, setScheduleZone] = useState<ScheduleZone>(() =>
     Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'Asia/Tokyo' : 'UTC'
@@ -193,15 +189,6 @@ export function ServerDetailView({
     }
   };
 
-  const loadBackups = async () => {
-    try {
-      const res = await apiFetch<{ data: Backup[] }>(`/api/v1/servers/${serverId}/backups`);
-      setBackups(res.data);
-    } catch (ex: any) {
-      notify(ex.message, true);
-    }
-  };
-
   const loadMembers = async () => {
     try {
       const res = await apiFetch<{ data: ServerMember[] }>(`/api/v1/servers/${serverId}/members`);
@@ -223,7 +210,6 @@ export function ServerDetailView({
   useEffect(() => {
     if (!hasServer) return;
     if (tab === 'files') loadFiles('/');
-    if (tab === 'backups') loadBackups();
     if (tab === 'schedules') loadSchedules();
     if (tab === 'members') loadMembers();
   }, [tab, serverId, hasServer]);
@@ -921,206 +907,10 @@ export function ServerDetailView({
           </Modal>
         </Tabs.Panel>
 
-        {/* Tab 3: Backups */}
         <Tabs.Panel value="backups" pt="md">
-          <Paper p="sm">
-            <Group justify="space-between" mb="sm">
-              <Text size="xs" c="dimmed">
-                {tr(
-                  lang,
-                  `世代ローテーション上限: ${srv.max_backups} 世代（保護ロック済みを除く）`,
-                  `Max backup retention: ${srv.max_backups} snapshots (excluding locked)`
-                )}
-              </Text>
-              <Group gap="xs">
-                <TextInput
-                  placeholder={tr(lang, 'バックアップ名 (任意)', 'Backup name (optional)')}
-                  value={backupName}
-                  onChange={(e) => setBackupName(e.currentTarget.value)}
-                />
-                <Button
-                  onClick={async () => {
-                    try {
-                      await apiFetch(`/api/v1/servers/${srv.id}/backups`, {
-                        method: 'POST',
-                        body: JSON.stringify({ name: backupName }),
-                      });
-                      setBackupName('');
-                      loadBackups();
-                      notify(tr(lang, 'バックアップを作成しました', 'Backup created'));
-                    } catch (ex: any) {
-                      notify(ex.message, true);
-                    }
-                  }}
-                >
-                  {tr(lang, 'スナップショット作成', 'Create Backup')}
-                </Button>
-              </Group>
-            </Group>
-
-            <Table>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
-                  <Table.Th w={110}>{tr(lang, 'サイズ', 'SIZE')}</Table.Th>
-                  <Table.Th w={160}>SHA-256</Table.Th>
-                  <Table.Th w={180}>{tr(lang, '作成日時', 'CREATED')}</Table.Th>
-                  <Table.Th ta="right" w={190}>
-                    {tr(lang, '操作', 'ACTIONS')}
-                  </Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {backups.length === 0 ? (
-                  <Table.Tr>
-                    <Table.Td colSpan={5} ta="center">
-                      <Text size="xs" c="dimmed" py="sm">
-                        {tr(lang, 'バックアップがありません', 'No backups created yet')}
-                      </Text>
-                    </Table.Td>
-                  </Table.Tr>
-                ) : (
-                  backups.map((bk) => (
-                    <Table.Tr key={bk.id}>
-                      <Table.Td>
-                        <Group gap={6}>
-                          <Text size="xs" fw={600}>
-                            {bk.name}
-                          </Text>
-                          {bk.is_locked && (
-                            <Badge size="xs" color="yellow" variant="outline">
-                              {tr(lang, '保護中', 'LOCKED')}
-                            </Badge>
-                          )}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="xs" className="mono-num">
-                          {formatBytes(bk.size_bytes)}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Code className="mono-num">{bk.checksum_sha256.slice(0, 12)}</Code>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="xs" className="mono-num" c="dimmed">
-                          {formatDateTime(bk.created_at, lang)}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td ta="right">
-                        <Group gap={6} justify="flex-end">
-                          <ActionIcon
-                            size="sm"
-                            onClick={async () => {
-                              const toggleLock = async () => {
-                                try {
-                                  await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({ is_locked: !bk.is_locked }),
-                                  });
-                                  loadBackups();
-                                } catch (ex: any) {
-                                  notify(ex.message, true);
-                                }
-                              };
-                              if (bk.is_locked) {
-                                askConfirm({
-                                  title: tr(
-                                    lang,
-                                    'バックアップの保護ロックを解除しますか？',
-                                    'Unlock Backup?'
-                                  ),
-                                  message: tr(
-                                    lang,
-                                    `バックアップ「${bk.name}」のロックを解除すると、手動削除や世代管理による自動削除の対象になります。`,
-                                    `Unlocking "${bk.name}" allows it to be deleted manually or rotated out by retention limits.`
-                                  ),
-                                  confirmLabel: tr(lang, 'ロックを解除', 'Unlock'),
-                                  color: 'yellow',
-                                  onConfirm: toggleLock,
-                                });
-                              } else {
-                                await toggleLock();
-                              }
-                            }}
-                          >
-                            {bk.is_locked ? <Unlock size={13} /> : <Lock size={13} />}
-                          </ActionIcon>
-                          <Button
-                            size="compact-xs"
-                            color="yellow"
-                            variant="light"
-                            onClick={() =>
-                              askConfirm({
-                                title: tr(
-                                  lang,
-                                  'バックアップから復元しますか？',
-                                  'Restore from Backup?'
-                                ),
-                                message: tr(
-                                  lang,
-                                  `バックアップ「${bk.name}」の時点へサーバーデータを復元します。現在のファイルは上書きされます。`,
-                                  `Restore server files from backup "${bk.name}"? Current files will be overwritten.`
-                                ),
-                                confirmLabel: tr(lang, '復元する', 'Restore'),
-                                color: 'yellow',
-                                onConfirm: async () => {
-                                  try {
-                                    await apiFetch(
-                                      `/api/v1/servers/${srv.id}/backups/${bk.id}/restore`,
-                                      { method: 'POST' }
-                                    );
-                                    notify(tr(lang, '復元しました', 'Backup restored'));
-                                  } catch (ex: any) {
-                                    notify(ex.message, true);
-                                  }
-                                },
-                              })
-                            }
-                          >
-                            {tr(lang, '復元', 'Restore')}
-                          </Button>
-                          <ActionIcon
-                            size="sm"
-                            color="red"
-                            variant="subtle"
-                            onClick={() =>
-                              askConfirm({
-                                title: tr(
-                                  lang,
-                                  'バックアップを削除しますか？',
-                                  'Delete Backup?'
-                                ),
-                                message: tr(
-                                  lang,
-                                  `バックアップ「${bk.name}」を削除します。この操作は元に戻せません。`,
-                                  `Delete backup "${bk.name}"? This cannot be undone.`
-                                ),
-                                confirmLabel: tr(lang, '削除する', 'Delete'),
-                                color: 'red',
-                                onConfirm: async () => {
-                                  try {
-                                    await apiFetch(`/api/v1/servers/${srv.id}/backups/${bk.id}`, {
-                                      method: 'DELETE',
-                                    });
-                                    loadBackups();
-                                  } catch (ex: any) {
-                                    notify(ex.message, true);
-                                  }
-                                },
-                              })
-                            }
-                          >
-                            <Trash2 size={13} />
-                          </ActionIcon>
-                        </Group>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))
-                )}
-              </Table.Tbody>
-            </Table>
-          </Paper>
+          {tab === 'backups' && (ownsServer || srv.permissions?.includes('backups.manage')
+            ? <ServerBackupsView lang={lang} server={srv} notify={notify} />
+            : <Alert>{tr(lang, 'バックアップを管理する権限がありません。', 'You do not have permission to manage backups.')}</Alert>)}
         </Tabs.Panel>
 
         {/* Tab 5: Sub-users */}

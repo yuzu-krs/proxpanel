@@ -123,6 +123,7 @@ type BackupRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.Backup, error)
 	ListByServer(ctx context.Context, serverID string) ([]domain.Backup, error)
 	Update(ctx context.Context, b *domain.Backup) error
+	FailInterrupted(ctx context.Context) error
 	Delete(ctx context.Context, id string) error
 }
 

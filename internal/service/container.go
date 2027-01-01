@@ -79,6 +79,9 @@ func (c *Container) Bootstrap(ctx context.Context) (*domain.Node, error) {
 	if err := c.syncOfficialTemplates(ctx); err != nil {
 		return nil, err
 	}
+	if err := c.Store.Backups().FailInterrupted(ctx); err != nil {
+		return nil, err
+	}
 
 	var localNode *domain.Node
 	if c.Cfg.AllInOne {

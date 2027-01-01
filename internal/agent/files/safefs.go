@@ -441,7 +441,7 @@ func (s *SafeFS) Compress(paths []string, destUserPath, format string, diskLimit
 			if err != nil {
 				return err
 			}
-			if err := s.walkRootForTar(root, rel, filepath.Base(rel), tw); err != nil {
+			if err := s.walkRootForTar(root, rel, filepath.Base(rel), tw, false); err != nil {
 				return err
 			}
 		}
@@ -500,9 +500,15 @@ func (s *SafeFS) walkRootForZip(root *os.Root, rel, archivePrefix string, zw *zi
 	return err
 }
 
-func (s *SafeFS) walkRootForTar(root *os.Root, rel, archivePrefix string, tw *tar.Writer) error {
+func (s *SafeFS) walkRootForTar(root *os.Root, rel, archivePrefix string, tw *tar.Writer, snapshot bool) error {
 	st, err := root.Lstat(rel)
-	if err != nil || st.Mode()&os.ModeSymlink != 0 {
+	if err != nil {
+		if snapshot {
+			return err
+		}
+		return nil
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
 		return nil
 	}
 	if st.IsDir() {
@@ -510,20 +516,38 @@ func (s *SafeFS) walkRootForTar(root *os.Root, rel, archivePrefix string, tw *ta
 		if err != nil {
 			return err
 		}
-		entries, _ := f.ReadDir(-1)
+		entries, readErr := f.ReadDir(-1)
 		_ = f.Close()
+		if snapshot && readErr != nil {
+			return readErr
+		}
 		for _, e := range entries {
-			if err := s.walkRootForTar(root, filepath.Join(rel, e.Name()), path.Join(filepath.ToSlash(archivePrefix), e.Name()), tw); err != nil {
+			if err := s.walkRootForTar(root, filepath.Join(rel, e.Name()), path.Join(filepath.ToSlash(archivePrefix), e.Name()), tw, snapshot); err != nil {
 				return err
 			}
 		}
 		return nil
+	}
+	if snapshot && filepath.Base(rel) == "session.lock" {
+		// Minecraft holds this file open exclusively on Windows and recreates it at startup.
+		for _, marker := range []string{"level.dat", "level.dat_old"} {
+			world, err := root.Lstat(filepath.Join(filepath.Dir(rel), marker))
+			if err == nil && world.Mode().IsRegular() {
+				return nil
+			}
+		}
 	}
 	f, err := root.Open(rel)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if snapshot {
+		st, err = f.Stat()
+		if err != nil {
+			return err
+		}
+	}
 	hdr, err := tar.FileInfoHeader(st, "")
 	if err != nil {
 		return err
@@ -532,7 +556,11 @@ func (s *SafeFS) walkRootForTar(root *os.Root, rel, archivePrefix string, tw *ta
 	if err := tw.WriteHeader(hdr); err != nil {
 		return err
 	}
-	_, err = io.Copy(tw, f)
+	if snapshot {
+		_, err = io.CopyN(tw, f, hdr.Size)
+	} else {
+		_, err = io.Copy(tw, f)
+	}
 	return err
 }
 
@@ -709,10 +737,11 @@ func (s *SafeFS) ArchiveEntireDirToTarGz(externalDestPath string) (int64, string
 	if err := os.MkdirAll(filepath.Dir(externalDestPath), 0o750); err != nil {
 		return 0, "", err
 	}
-	f, err := os.OpenFile(externalDestPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(externalDestPath), ".snapshot-*.tmp")
 	if err != nil {
 		return 0, "", err
 	}
+	defer os.Remove(f.Name())
 	defer f.Close()
 
 	hasher := sha256.New()
@@ -732,7 +761,7 @@ func (s *SafeFS) ArchiveEntireDirToTarGz(externalDestPath string) (int64, string
 	}
 	for _, e := range entries {
 		rel, _ := normalizeRel(e.Path)
-		if err := s.walkRootForTar(root, rel, e.Name, tw); err != nil {
+		if err := s.walkRootForTar(root, rel, e.Name, tw, true); err != nil {
 			return 0, "", err
 		}
 	}
@@ -744,6 +773,12 @@ func (s *SafeFS) ArchiveEntireDirToTarGz(externalDestPath string) (int64, string
 	}
 	st, err := f.Stat()
 	if err != nil {
+		return 0, "", err
+	}
+	if err := f.Close(); err != nil {
+		return 0, "", err
+	}
+	if err := os.Rename(f.Name(), externalDestPath); err != nil {
 		return 0, "", err
 	}
 	return st.Size(), hex.EncodeToString(hasher.Sum(nil)), nil

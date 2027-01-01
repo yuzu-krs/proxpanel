@@ -346,7 +346,7 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	s.svc.RecordAudit(r.Context(), "user", &u.ID, u.Username, &srv.ID, "backup.create", "backup", bk.ID, clientIP(r), nil)
+	s.svc.RecordAudit(context.WithoutCancel(r.Context()), "user", &u.ID, u.Username, &srv.ID, "backup.create", "backup", bk.ID, clientIP(r), nil)
 	writeJSON(w, http.StatusCreated, bk)
 }
 
@@ -383,6 +383,10 @@ func (s *Server) handleToggleBackupLock(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, err)
+		return
+	}
+	if bk.Status == "creating" || (req.IsLocked && bk.Status != "completed") {
+		writeError(w, domain.ErrConflict("BACKUP_NOT_READY", "作成が完了してからバックアップを保護できます。", nil))
 		return
 	}
 	bk.IsLocked = req.IsLocked

@@ -1,5 +1,24 @@
 import { useState, type FormEvent } from 'react';
-import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Select, SimpleGrid, Stack, Tabs, Text } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  Button,
+  Code,
+  Combobox,
+  CopyButton,
+  Group,
+  Input,
+  InputBase,
+  Paper,
+  Radio,
+  ScrollArea,
+  Select,
+  SimpleGrid,
+  Stack,
+  Tabs,
+  Text,
+  useCombobox,
+} from '@mantine/core';
 import { ArrowRight, Check, Copy, Globe, KeyRound, Monitor, Network, Server as ServerIcon, Settings } from 'lucide-react';
 import { apiFetch } from '../api';
 import { dict, type Lang, tr } from '../i18n';
@@ -107,6 +126,66 @@ function GameLocalAddress({ lang, runtimeName, server }: { lang: Lang; runtimeNa
   return <Text size="xs" c="dimmed">{tr(lang, '接続先はサーバーの実行環境によって異なります。', 'The local address depends on where the server runs.')}</Text>;
 }
 
+function FixedAddressSelect({ lang, value, choices, disabled, invalid, onChange }: {
+  lang: Lang;
+  value: string;
+  choices: { value: string; label: string; disabled?: boolean }[];
+  disabled: boolean;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  const selection = choices.find((choice) => choice.value === value);
+  const combobox = useCombobox({
+    onDropdownClose: () => combobox.resetSelectedOption(),
+    onDropdownOpen: () => combobox.updateSelectedOptionIndex('active', { scrollIntoView: true }),
+  });
+
+  return (
+    <Combobox store={combobox} onOptionSubmit={(next) => {
+      onChange(next);
+      combobox.closeDropdown();
+    }}>
+      <Combobox.Target>
+        <InputBase
+          component="button"
+          type="button"
+          size="xs"
+          label={tr(lang, '使う固定アドレス', 'Reserved address')}
+          error={invalid && tr(lang, '利用できる固定アドレスを選び直してください。', 'Choose an available fixed address.')}
+          disabled={disabled}
+          rightSection={<Combobox.Chevron />}
+          rightSectionPointerEvents="none"
+          classNames={{ input: 'publication-endpoint-input' }}
+          onClick={() => combobox.toggleDropdown()}
+        >
+          {selection?.label ?? <Input.Placeholder>{tr(lang, '固定アドレスを選ぶ', 'Select a fixed address')}</Input.Placeholder>}
+        </InputBase>
+      </Combobox.Target>
+      <Combobox.Dropdown>
+        <Combobox.Options>
+          <ScrollArea.Autosize mah={240} type="auto">
+            {choices.map((choice) => (
+              <Combobox.Option
+                key={choice.value}
+                value={choice.value}
+                disabled={choice.disabled}
+                active={choice.value === value}
+                aria-selected={choice.value === value}
+                className="publication-endpoint-option"
+              >
+                <Group gap={6} wrap="nowrap">
+                  {choice.value === value && <Check size={13} aria-hidden="true" style={{ flexShrink: 0 }} />}
+                  <span>{choice.label}</span>
+                </Group>
+              </Combobox.Option>
+            ))}
+          </ScrollArea.Autosize>
+        </Combobox.Options>
+      </Combobox.Dropdown>
+    </Combobox>
+  );
+}
+
 function AddressForm({ lang, tunnel, endpoints, disabled, shared, onSave }: {
   lang: Lang;
   tunnel: Tunnel;
@@ -128,10 +207,14 @@ function AddressForm({ lang, tunnel, endpoints, disabled, shared, onSave }: {
   if (!expiries.some((item) => item.value === saved.expires_in)) {
     expiries.push({ value: saved.expires_in, label: saved.expires_in });
   }
-  const validFixed = options.assignment_mode === 'dynamic' ||
-    (options.reserved_endpoint_id
-      ? endpoints.some((endpoint) => endpoint.id === options.reserved_endpoint_id)
-      : endpoints.length > 0);
+  const fixed = options.assignment_mode === 'reserved';
+  const endpointOptions = endpoints.map((endpoint) => ({
+    value: endpoint.id,
+    label: endpoint.protocol === 'http' ? `https://${endpoint.public_host}` : `${endpoint.public_host}:${endpoint.remote_port}`,
+  }));
+  const validFixed = !fixed || (options.reserved_endpoint_id
+    ? endpointOptions.some((endpoint) => endpoint.value === options.reserved_endpoint_id)
+    : endpoints.length > 0);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!disabled && validFixed && !isSameAddress(options, saved)) onSave(options);
@@ -144,44 +227,50 @@ function AddressForm({ lang, tunnel, endpoints, disabled, shared, onSave }: {
         : tr(lang, '固定アドレス・公開期限', 'Fixed address and expiry')}</summary>
       <form onSubmit={submit}>
         <Stack mt="sm" gap="sm">
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
-            <Select
-              label={tr(lang, '公開アドレス', 'Public address')}
-              value={options.assignment_mode}
-              allowDeselect={false}
-              onChange={(value) => setOptions({
-                ...options,
-                assignment_mode: value === 'reserved' ? 'reserved' : 'dynamic',
-                reserved_endpoint_id: value === 'reserved' ? saved.reserved_endpoint_id : undefined,
-              })}
-              data={[
-                { value: 'dynamic', label: tr(lang, '自動割り当て', 'Automatic') },
-                { value: 'reserved', label: tr(lang, '予約した固定アドレス', 'Reserved address'), disabled: endpoints.length === 0 },
+          <Radio.Group
+            label={tr(lang, '公開アドレスの割り当て', 'Public address assignment')}
+            value={options.assignment_mode}
+            onChange={(value) => setOptions({
+              ...options,
+              assignment_mode: value === 'reserved' ? 'reserved' : 'dynamic',
+              reserved_endpoint_id: value === 'reserved' ? saved.reserved_endpoint_id : undefined,
+            })}
+          >
+            <div className="publication-address-choices">
+              <Radio.Card className="publication-address-choice" value="dynamic" disabled={disabled}>
+                <Radio.Indicator size="xs" />
+                {tr(lang, '自動割り当て', 'Automatic')}
+              </Radio.Card>
+              <Radio.Card className="publication-address-choice" value="reserved" disabled={disabled || endpoints.length === 0}>
+                <Radio.Indicator size="xs" />
+                {tr(lang, '固定アドレス', 'Fixed address')}
+              </Radio.Card>
+            </div>
+            {endpoints.length === 0 && <Text size="xs" c="dimmed" mt={4}>
+              {tr(lang, '利用できる予約枠がありません。', 'No reserved addresses available.')}
+            </Text>}
+          </Radio.Group>
+          {fixed && (
+            <FixedAddressSelect
+              lang={lang}
+              value={options.reserved_endpoint_id ?? ''}
+              disabled={disabled || endpoints.length === 0}
+              invalid={endpoints.length > 0 && !validFixed}
+              onChange={(value) => setOptions({ ...options, reserved_endpoint_id: value || undefined })}
+              choices={[
+                { value: '', label: tr(lang, '空き枠から自動選択', 'Choose from available slots'), disabled: Boolean(saved.reserved_endpoint_id) },
+                ...endpointOptions,
               ]}
             />
-            {options.assignment_mode === 'reserved' && (
-              <Select
-                label={tr(lang, '使う固定アドレス', 'Reserved address')}
-                value={options.reserved_endpoint_id ?? ''}
-                allowDeselect={false}
-                onChange={(value) => setOptions({ ...options, reserved_endpoint_id: value || undefined })}
-                data={[
-                  { value: '', label: tr(lang, '空き枠から自動で選ぶ', 'Choose a free address automatically'), disabled: Boolean(saved.reserved_endpoint_id) },
-                  ...endpoints.map((endpoint) => ({
-                    value: endpoint.id,
-                    label: endpoint.protocol === 'http' ? `https://${endpoint.public_host}` : `${endpoint.public_host}:${endpoint.remote_port}`,
-                  })),
-                ]}
-              />
-            )}
-            <Select
-              label={tr(lang, '公開期限', 'Expiry')}
-              value={options.expires_in}
-              allowDeselect={false}
-              onChange={(value) => setOptions({ ...options, expires_in: value ?? '' })}
-              data={expiries}
-            />
-          </SimpleGrid>
+          )}
+          <Select
+            label={tr(lang, '公開期限', 'Expiry')}
+            value={options.expires_in}
+            allowDeselect={false}
+            disabled={disabled}
+            onChange={(value) => setOptions({ ...options, expires_in: value ?? '' })}
+            data={expiries}
+          />
           <Button type="submit" w="fit-content" variant="default" disabled={disabled || !validFixed || isSameAddress(options, saved)}>
             {tr(lang, '変更を保存', 'Save changes')}
           </Button>

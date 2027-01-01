@@ -37,6 +37,54 @@ body {
   font-size: var(--mantine-font-size-sm);
 }
 
+.publication-address-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--mantine-spacing-xs);
+  margin-top: 4px;
+}
+
+.publication-address-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-height: 2.5rem;
+  padding: 6px var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.publication-address-choice[data-checked] {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+}
+
+.publication-address-choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.publication-address-choice .mantine-RadioIndicator-indicator {
+  flex-shrink: 0;
+}
+
+.publication-endpoint-input,
+.publication-endpoint-option {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.publication-endpoint-input {
+  min-height: var(--input-height);
+  height: auto;
+  padding-block: 5px;
+  line-height: 1.35;
+}
+
+.publication-endpoint-option[aria-selected="true"] {
+  background: var(--mantine-primary-color-light);
+}
+
 .publication-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

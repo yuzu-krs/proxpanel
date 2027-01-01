@@ -6,6 +6,13 @@ import { formatBytes, formatDateTime, type Lang, tr } from '../i18n';
 import type { Backup, Server } from '../types';
 import { useConfirmDialog } from './ConfirmModal';
 
+function defaultBackupName(now: Date) {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const date = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join('-');
+  const time = [pad(now.getHours()), pad(now.getMinutes())].join(':');
+  return `Backup ${date} ${time}`;
+}
+
 export function ServerBackupsView({ lang, server, notify }: {
   lang: Lang;
   server: Server;
@@ -51,6 +58,16 @@ export function ServerBackupsView({ lang, server, notify }: {
   }, [refresh]);
 
   const busy = creating || backups?.some((backup) => backup.status === 'creating');
+
+  const openCreate = () => {
+    if (!name.trim()) setName(defaultBackupName(new Date()));
+    setCreateOpened(true);
+  };
+
+  const closeCreate = () => {
+    setName('');
+    setCreateOpened(false);
+  };
 
   const createBackup = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -143,7 +160,7 @@ export function ServerBackupsView({ lang, server, notify }: {
                 'Keep ' + server.max_backups + ' completed backups (excluding locked backups)')
               : tr(lang, '保持世代数は無制限です', 'Backup retention is unlimited')}
           </Text>
-          <Button loading={creating} disabled={busy} onClick={() => setCreateOpened(true)}>
+          <Button loading={creating} disabled={busy} onClick={openCreate}>
             {tr(lang, 'スナップショット作成', 'Create snapshot')}
           </Button>
         </Group>
@@ -222,14 +239,14 @@ export function ServerBackupsView({ lang, server, notify }: {
         </Table.ScrollContainer>
       </Stack>
 
-      <Modal centered opened={createOpened} onClose={() => setCreateOpened(false)}
+      <Modal centered opened={createOpened} onClose={closeCreate}
         title={tr(lang, 'スナップショットを作成', 'Create a snapshot')}>
         <form onSubmit={createBackup}>
           <Stack gap="sm">
             <TextInput label={tr(lang, 'バックアップ名（任意）', 'Backup name (optional)')}
               value={name} onChange={(event) => setName(event.currentTarget.value)} />
             <Group justify="flex-end">
-              <Button variant="default" onClick={() => setCreateOpened(false)}>{tr(lang, 'キャンセル', 'Cancel')}</Button>
+              <Button variant="default" onClick={closeCreate}>{tr(lang, 'キャンセル', 'Cancel')}</Button>
               <Button type="submit" disabled={busy}>{tr(lang, '作成する', 'Create')}</Button>
             </Group>
           </Stack>

@@ -375,7 +375,7 @@ export function DashboardView({
                     h={30}
                     variant="default"
                     leftSection={<Settings size={13} />}
-                    href={navigationHref({ page: 'publishing' })}
+                    href={navigationHref({ page: 'publishing', tab: 'games' })}
                   >
                     {t.publishing}
                   </Button>
@@ -704,7 +704,7 @@ export function ProxlaneSettingsModal({
       size="xl"
     >
       <Stack gap="md">
-        <Anchor href={navigationHref({ page: 'publishing' })} onClick={onClose} size="sm">
+        <Anchor href={navigationHref({ page: 'publishing', tab: 'games' })} onClick={onClose} size="sm">
           {tr(lang, 'パネル・API・ゲームサーバーの公開設定へ', 'Open panel, API and game server publishing settings')}
         </Anchor>
         {/* 1. Automation Token */}

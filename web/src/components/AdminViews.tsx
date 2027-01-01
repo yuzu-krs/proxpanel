@@ -511,7 +511,7 @@ export function IntegrationsAdminView({
                     status={extTunnel?.tunnel_status}
                     address={extTunnel?.public_url ? extTunnel.public_url + '/api/external/v1' : undefined} />
                 </Stack>
-                <Button component="a" href={navigationHref({ page: 'publishing' })} variant="default">
+                <Button component="a" href={navigationHref({ page: 'publishing', tab: 'api' })} variant="default">
                   {dict[lang].publishing}
                 </Button>
               </Group>

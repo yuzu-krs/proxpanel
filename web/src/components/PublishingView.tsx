@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, Code, CopyButton, Group, Paper, Select, SimpleGrid, Stack, Text } from '@mantine/core';
-import { Check, Copy, Globe, KeyRound, Monitor, Server as ServerIcon, Settings } from 'lucide-react';
+import { Anchor, Badge, Button, Code, CopyButton, Group, Paper, Select, SimpleGrid, Stack, Tabs, Text } from '@mantine/core';
+import { ArrowRight, Check, Copy, Globe, KeyRound, Monitor, Network, Server as ServerIcon, Settings } from 'lucide-react';
 import { apiFetch } from '../api';
 import { dict, type Lang, tr } from '../i18n';
-import { navigationHref } from '../navigation';
+import { navigationHref, publishingTabLabel, publishingTabs, type PublishingTab } from '../navigation';
 import type { ExternalAPITunnel, ProxlaneOverview, ReservedEndpoint, Server, ServerPort, User } from '../types';
 import { useConfirmDialog } from './ConfirmModal';
 
 type Tunnel = ExternalAPITunnel | ServerPort;
 type PublishTarget = 'off' | 'external_api' | 'full_panel';
+const publishingIcons = { games: ServerIcon, panel: Monitor, api: KeyRound };
 type AddressOptions = {
   assignment_mode: 'dynamic' | 'reserved';
   reserved_endpoint_id?: string;
@@ -85,17 +86,33 @@ function ListenerAddress({ lang, listen, api }: { lang: Lang; listen?: string; a
   const address = wildcard ? `<${tr(lang, 'ホストのLANアドレス', 'host LAN address')}>${listen.slice(listen.lastIndexOf(':'))}` : listen;
   return (
     <Stack gap={4}>
-      <Text size="xs" c="dimmed">{loopback ? tr(lang, 'このPCで接続', 'Connect on this computer') : tr(lang, 'ローカル接続', 'Local connection')}</Text>
+      <Text size="xs" c="dimmed">{loopback ? tr(lang, 'Proxpanel を動かしているPCから接続', 'Connect from the computer running Proxpanel') : tr(lang, 'LANでの接続先', 'LAN address')}</Text>
       <Code w="fit-content" style={{ overflowWrap: 'anywhere' }}>http://{address}{api && '/api/external/v1'}</Code>
     </Stack>
   );
 }
 
-function AddressForm({ lang, tunnel, endpoints, disabled, onSave }: {
+function GameLocalAddress({ lang, runtimeName, server }: { lang: Lang; runtimeName: string; server: Server }) {
+  if (runtimeName === 'host-java-process' && (!server.node_name || server.node_name === 'local-node')) {
+    return (
+      <Stack gap={4}>
+        <Code w="fit-content">127.0.0.1</Code>
+        <Text size="xs" c="dimmed">{tr(lang, 'サーバーを動かしているPCから接続できます。ポート番号は起動ログで確認できます。', 'Connect from the computer running the server. See the startup log for the port.')}</Text>
+        <Anchor size="xs" w="fit-content" href={navigationHref({ page: 'server-detail', serverId: server.id, tab: 'console' })}>
+          {tr(lang, '起動ログを開く', 'Open startup log')}
+        </Anchor>
+      </Stack>
+    );
+  }
+  return <Text size="xs" c="dimmed">{tr(lang, '接続先はサーバーの実行環境によって異なります。', 'The local address depends on where the server runs.')}</Text>;
+}
+
+function AddressForm({ lang, tunnel, endpoints, disabled, shared, onSave }: {
   lang: Lang;
   tunnel: Tunnel;
   endpoints: ReservedEndpoint[];
   disabled: boolean;
+  shared?: boolean;
   onSave: (options: AddressOptions) => void;
 }) {
   const saved = addressOptions(tunnel);
@@ -122,7 +139,9 @@ function AddressForm({ lang, tunnel, endpoints, disabled, onSave }: {
 
   return (
     <details className="publication-advanced">
-      <summary>{tr(lang, '固定アドレス・公開期限', 'Fixed address and expiry')}</summary>
+      <summary>{shared
+        ? tr(lang, '共通の固定アドレス・公開期限', 'Shared fixed address and expiry')
+        : tr(lang, '固定アドレス・公開期限', 'Fixed address and expiry')}</summary>
       <form onSubmit={submit}>
         <Stack mt="sm" gap="sm">
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="xs">
@@ -172,8 +191,11 @@ function AddressForm({ lang, tunnel, endpoints, disabled, onSave }: {
   );
 }
 
-export function PublishingView({ lang, proxlane, servers, onOpenProxlaneSettings, onRefresh, notify }: {
+export function PublishingView({ lang, tab, onTabChange, runtimeName, proxlane, servers, onOpenProxlaneSettings, onRefresh, notify }: {
   lang: Lang;
+  tab: PublishingTab;
+  onTabChange: (tab: PublishingTab) => void;
+  runtimeName: string;
   proxlane: ProxlaneOverview | null;
   servers: Server[];
   onOpenProxlaneSettings: () => void;
@@ -187,9 +209,6 @@ export function PublishingView({ lang, proxlane, servers, onOpenProxlaneSettings
   const panelEnabled = mode === 'full_panel';
   const apiEnabled = mode !== 'off';
   const hasDedicatedAPI = proxlane?.external_api_listen !== '';
-  const panelTarget = hasDedicatedAPI ? 'external_api' : 'off';
-  const panelStopLabel = hasDedicatedAPI ? tr(lang, 'パネルの公開を停止', 'Stop publishing the panel')
-    : tr(lang, 'パネルとAPIの公開を停止', 'Stop publishing the panel and API');
   const availableHTTP = (proxlane?.reserved_endpoints ?? []).filter((endpoint) =>
     endpoint.protocol === 'http' && (!endpoint.assigned_server_id || endpoint.assigned_server_id === '__external_api__')
   );
@@ -238,91 +257,148 @@ export function PublishingView({ lang, proxlane, servers, onOpenProxlaneSettings
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Text component="h1" size="md" fw={700} m={0}>{dict[lang].publishing}</Text>
+        <Text component="h1" size="lg" fw={700} m={0}>{dict[lang].publishing}</Text>
         <Button variant="default" leftSection={<Settings size={14} />} onClick={onOpenProxlaneSettings}>
           {tr(lang, 'Proxlane 連携・予約枠', 'Proxlane connection & reservations')}
         </Button>
       </Group>
 
-      <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        <Paper p="md" component="section" aria-labelledby="panel-publication">
-          <Stack gap="sm">
-            <Group gap={8}><Monitor size={16} /><Text component="h2" id="panel-publication" fw={700} size="sm" m={0}>{tr(lang, '管理パネル', 'Management panel')}</Text></Group>
-            <ListenerAddress lang={lang} listen={proxlane?.panel_listen} />
-            <PublicationAddress lang={lang} enabled={panelEnabled} status={tunnel?.tunnel_status} address={tunnel?.public_url} />
-            <Button
-              variant={panelEnabled ? 'default' : 'light'}
-              disabled={!proxlane?.configured || saving}
-              w="fit-content"
-              onClick={() => change(panelEnabled ? panelTarget : 'full_panel')}
-            >
-              {panelEnabled ? panelStopLabel : tr(lang, 'パネルとAPIを公開', 'Publish panel and API')}
-            </Button>
-          </Stack>
-        </Paper>
-
-        <Paper p="md" component="section" aria-labelledby="api-publication">
-          <Stack gap="sm">
-            <Group gap={8}><KeyRound size={16} /><Text component="h2" id="api-publication" fw={700} size="sm" m={0}>{tr(lang, '外部API', 'External API')}</Text></Group>
-            <ListenerAddress lang={lang} listen={hasDedicatedAPI ? proxlane?.external_api_listen : proxlane?.panel_listen} api />
-            <PublicationAddress lang={lang} enabled={apiEnabled} status={tunnel?.tunnel_status}
-              address={tunnel?.public_url ? `${tunnel.public_url}/api/external/v1` : undefined} />
-            {(!panelEnabled || hasDedicatedAPI) && <Button variant={apiEnabled ? 'default' : 'light'} disabled={!proxlane?.configured || saving || (!apiEnabled && !hasDedicatedAPI)} w="fit-content"
-              onClick={() => change(apiEnabled ? 'off' : 'external_api')}>
-              {panelEnabled ? tr(lang, 'パネルとAPIの公開を停止', 'Stop publishing the panel and API')
-                : apiEnabled ? tr(lang, 'APIの公開を停止', 'Stop publishing the API') : tr(lang, 'APIだけを公開', 'Publish the API only')}
-            </Button>}
-            {!hasDedicatedAPI && <Text size="xs" c="dimmed">
-              {tr(lang, 'APIだけを公開するには専用の待受設定が必要です。', 'API-only publishing requires a dedicated listener.')}
-            </Text>}
-          </Stack>
-        </Paper>
-      </SimpleGrid>
-
-      <Text size="xs" c="dimmed">
-        {tr(lang, '管理パネルとAPIは公開用のHTTP枠を1つ共有します。管理パネルを公開するとAPIも同じURLから使えます。',
-          'The panel and API share one HTTP slot. Publishing the panel makes the API available at the same URL.')}
-      </Text>
-      {proxlane && !proxlane.configured && (
-        <Text size="sm">{tr(lang, '外部公開を使うには Proxlane を連携してください。', 'Link a Proxlane account to publish externally.')}</Text>
-      )}
-      {apiEnabled && tunnel?.last_error_message && <Text size="xs" c="red">{tunnel.last_error_message}</Text>}
-      {proxlane?.configured && tunnel && (
-        <AddressForm
-          key={JSON.stringify(addressOptions(tunnel))}
-          lang={lang}
-          tunnel={tunnel}
-          endpoints={availableHTTP}
-          disabled={saving}
-          onSave={(options) => save(mode, options)}
-        />
-      )}
-
-      <Paper p="md" component="section" aria-labelledby="game-publication">
-        <Stack gap="sm">
-          <Group gap={8}><ServerIcon size={16} /><Text component="h2" id="game-publication" fw={700} size="sm" m={0}>{tr(lang, 'ゲームサーバー', 'Game servers')}</Text></Group>
-          {servers.length === 0 && <Text size="sm" c="dimmed">{tr(lang, 'サーバーがありません。', 'No servers yet.')}</Text>}
-          {servers.map((server) => {
-            const port = gamePublicationPort(server.ports);
-            const additionalPublished = server.ports.filter((item) => item.id !== port?.id && item.tunnel_enabled).length;
-            return (
-              <Group key={server.id} justify="space-between" gap="sm" className="publication-server-row">
-                <Stack gap={3} miw={0}>
-                  <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>{server.name}</Text>
-                  <PublicationAddress lang={lang} enabled={port?.tunnel_enabled ?? false} status={port?.tunnel_status} address={port?.public_address} />
-                  {additionalPublished > 0 && <Text size="xs" c="dimmed">
-                    {tr(lang, `追加ポート ${additionalPublished}件に公開設定あり`, `${additionalPublished} additional ports configured for publication`)}
-                  </Text>}
-                </Stack>
-                <Button component="a" variant="default" leftSection={<Globe size={14} />}
-                  href={navigationHref({ page: 'server-detail', serverId: server.id, tab: 'publishing' })}>
-                  {dict[lang].publishing}
-                </Button>
-              </Group>
-            );
+      <Tabs value={tab} onChange={(value) => value && onTabChange(value as PublishingTab)} keepMounted={false} variant="pills">
+        <Tabs.List grow className="publication-tabs" aria-label={tr(lang, '公開する対象', 'Publishing categories')}>
+          {publishingTabs.map((value) => {
+            const Icon = publishingIcons[value];
+            return <Tabs.Tab key={value} value={value} leftSection={<Icon size={16} />}>
+              {publishingTabLabel(value, lang)}
+            </Tabs.Tab>;
           })}
-        </Stack>
-      </Paper>
+        </Tabs.List>
+
+        <Tabs.Panel value="games" pt="md">
+          <Stack gap="sm">
+            {servers.length === 0 && (
+              <Paper p="md"><Text size="sm" c="dimmed">{tr(lang, 'サーバーがありません。', 'No servers yet.')}</Text></Paper>
+            )}
+            {servers.map((server) => {
+              const port = gamePublicationPort(server.ports);
+              const extraPorts = server.ports.filter((item) => item.id !== port?.id && item.tunnel_enabled).length;
+              const serverLabel = server.template_name ?? server.template_slug;
+              return (
+                <Paper p="md" key={server.id} component="article" aria-labelledby={'publishing-server-' + server.id}>
+                  <Stack gap="sm">
+                    <Group justify="space-between" align="flex-start">
+                      <Stack gap={3} miw={0}>
+                        <Text component="h2" id={'publishing-server-' + server.id} m={0} size="md" fw={700} style={{ overflowWrap: 'anywhere' }}>{server.name}</Text>
+                        <Group gap={6}>
+                          {serverLabel && <Text size="xs" c="dimmed">{serverLabel}</Text>}
+                          <Code>ID {server.id.slice(-8)}</Code>
+                        </Group>
+                      </Stack>
+                      <Button component="a" variant="default" rightSection={<ArrowRight size={14} />}
+                        aria-label={tr(lang, server.name + '（' + server.id.slice(-8) + '）の公開設定', 'Publishing settings for ' + server.name + ' (' + server.id.slice(-8) + ')')}
+                        href={navigationHref({ page: 'server-detail', serverId: server.id, tab: 'publishing' })}>
+                        {tr(lang, '公開を設定する', 'Manage publishing')}
+                      </Button>
+                    </Group>
+                    <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                      <Stack gap={5} className="publication-connection">
+                        <Text size="sm" fw={650}>{tr(lang, 'ローカル接続', 'Local connection')}</Text>
+                        <GameLocalAddress lang={lang} runtimeName={runtimeName} server={server} />
+                      </Stack>
+                      <Stack gap={5} className="publication-connection">
+                        <Text size="sm" fw={650}>{tr(lang, 'インターネット公開', 'Internet access')}</Text>
+                        <PublicationAddress lang={lang} enabled={port?.tunnel_enabled ?? false} status={port?.tunnel_status} address={port?.public_address} />
+                        {extraPorts > 0 && <Text size="xs" c="dimmed">
+                          {tr(lang, 'ほか ' + extraPorts + ' ポートに公開設定あり', extraPorts + ' more ports configured for publication')}
+                        </Text>}
+                      </Stack>
+                    </SimpleGrid>
+                  </Stack>
+                </Paper>
+              );
+            })}
+          </Stack>
+        </Tabs.Panel>
+
+        {(['panel', 'api'] as const).map((value) => {
+          const panel = value === 'panel';
+          const enabled = panel ? panelEnabled : apiEnabled;
+          const listen = panel || !hasDedicatedAPI ? proxlane?.panel_listen : proxlane?.external_api_listen;
+          const address = !tunnel?.public_url || panel ? tunnel?.public_url : tunnel.public_url + '/api/external/v1';
+          const canPublish = Boolean(proxlane?.configured && !saving);
+          return (
+            <Tabs.Panel key={value} value={value} pt="md">
+              <SimpleGrid cols={{ base: 1, md: 2 }}>
+                <Paper p="md" component="section" aria-labelledby={value + '-local'}>
+                  <Stack gap="sm">
+                    <Group gap={8}>
+                      <Network size={16} />
+                      <Text component="h2" id={value + '-local'} fw={700} size="md" m={0}>{tr(lang, 'ローカル接続', 'Local connection')}</Text>
+                    </Group>
+                    <ListenerAddress lang={lang} listen={listen} api={!panel} />
+                  </Stack>
+                </Paper>
+
+                <Paper p="md" component="section" aria-labelledby={value + '-internet'}>
+                  <Stack gap="sm">
+                    <Group gap={8}>
+                      <Globe size={16} />
+                      <Text component="h2" id={value + '-internet'} fw={700} size="md" m={0}>{tr(lang, 'インターネット公開', 'Internet access')}</Text>
+                    </Group>
+                    <PublicationAddress lang={lang} enabled={enabled} status={tunnel?.tunnel_status} address={address} />
+                    {panel && <Text size="xs" c="dimmed">
+                      {tr(lang, '管理パネルを公開すると、外部APIも同じURLで利用できます。', 'Publishing the panel makes the external API available at the same URL.')}
+                    </Text>}
+                    {!panel && panelEnabled && <Text size="xs" c="dimmed">
+                      {tr(lang, '管理パネルと同じURLで公開しています。', 'The API is published at the same URL as the management panel.')}
+                    </Text>}
+
+                    {panel && !panelEnabled && (
+                      <Button variant="light" disabled={!canPublish} w="fit-content" onClick={() => change('full_panel')}>
+                        {tr(lang, '管理パネルを公開する', 'Publish the panel')}
+                      </Button>
+                    )}
+                    {!panel && hasDedicatedAPI && mode !== 'external_api' && (
+                      <Button variant={apiEnabled ? 'default' : 'light'} disabled={!canPublish} w="fit-content" onClick={() => change('external_api')}>
+                        {panelEnabled ? tr(lang, 'APIだけの公開に切り替える', 'Switch to API only') : tr(lang, 'APIだけを公開する', 'Publish the API only')}
+                      </Button>
+                    )}
+                    {panel && panelEnabled && hasDedicatedAPI && (
+                      <Button variant="default" disabled={!canPublish} w="fit-content" onClick={() => change('external_api')}>
+                        {tr(lang, 'パネルだけ公開を停止', 'Stop publishing the panel only')}
+                      </Button>
+                    )}
+                    {enabled && (
+                      <Button variant="default" disabled={!canPublish} w="fit-content" onClick={() => change('off')}>
+                        {panelEnabled ? tr(lang, 'パネルとAPIの公開を停止', 'Stop publishing the panel and API')
+                          : tr(lang, 'APIの公開を停止', 'Stop publishing the API')}
+                      </Button>
+                    )}
+
+                    {!panel && !hasDedicatedAPI && <Text size="xs" c="dimmed">
+                      {tr(lang, 'APIだけを公開するには専用の待受設定が必要です。', 'API-only publishing requires a dedicated listener.')}
+                    </Text>}
+                    {proxlane && !proxlane.configured && <Text size="xs" c="dimmed">
+                      {tr(lang, '外部公開を使うには Proxlane を連携してください。', 'Link a Proxlane account to publish externally.')}
+                    </Text>}
+                    {enabled && tunnel?.last_error_message && <Text size="xs" c="red">{tunnel.last_error_message}</Text>}
+                    {proxlane?.configured && tunnel && (
+                      <AddressForm
+                        key={JSON.stringify(addressOptions(tunnel))}
+                        lang={lang}
+                        tunnel={tunnel}
+                        endpoints={availableHTTP}
+                        disabled={saving}
+                        shared
+                        onSave={(options) => save(mode, options)}
+                      />
+                    )}
+                  </Stack>
+                </Paper>
+              </SimpleGrid>
+            </Tabs.Panel>
+          );
+        })}
+      </Tabs>
       {confirmModal}
     </Stack>
   );
@@ -361,14 +437,19 @@ export function ServerPublishingView({ lang, user, server, proxlane, runtimeName
 
   return (
     <Stack gap="md">
-      <Paper p="md">
-        <Text fw={700} size="sm">{tr(lang, 'ローカル接続', 'Local connection')}</Text>
-        <Text size="xs" c="dimmed" mt={4}>
-          {runtimeName === 'host-java-process'
-            ? tr(lang, 'このPCからは 127.0.0.1 と、コンソールの起動ログに表示されるポートで接続します。', 'On this computer, connect to 127.0.0.1 using the port in the console startup log.')
-            : tr(lang, 'ローカルの接続先は、実行環境のネットワーク設定で決まります。', 'Local connections depend on your runtime network configuration.')}
-        </Text>
+      <Paper p="md" component="section" aria-labelledby="server-local-connection">
+        <Stack gap="xs">
+          <Group gap={8}>
+            <Network size={16} />
+            <Text component="h2" id="server-local-connection" fw={700} size="md" m={0}>{tr(lang, 'ローカル接続', 'Local connection')}</Text>
+          </Group>
+          <GameLocalAddress lang={lang} runtimeName={runtimeName} server={server} />
+        </Stack>
       </Paper>
+      <Group gap={8}>
+        <Globe size={16} />
+        <Text component="h2" fw={700} size="md" m={0}>{tr(lang, 'インターネット公開', 'Internet access')}</Text>
+      </Group>
       {ports.length === 0 && <Text size="sm" c="dimmed">{tr(lang, '公開用ポートが設定されていません。', 'No game ports are configured.')}</Text>}
       {ports.map((port) => {
         const availableEndpoints = (proxlane?.reserved_endpoints ?? []).filter((endpoint) =>
@@ -395,7 +476,7 @@ export function ServerPublishingView({ lang, user, server, proxlane, runtimeName
             <Stack gap="sm">
               <Group justify="space-between">
                 <Group gap={8}>
-                  <Text fw={700} size="sm">{port.id === primary?.id ? tr(lang, 'ゲームの外部公開', 'Game publication') : port.name}</Text>
+                  <Text fw={700} size="sm">{port.id === primary?.id ? tr(lang, 'ゲーム接続', 'Game connection') : port.name}</Text>
                   <Code>{port.protocol.toUpperCase()} {port.container_port}</Code>
                 </Group>
                 {canManage && <Button variant={port.tunnel_enabled ? 'default' : 'light'}

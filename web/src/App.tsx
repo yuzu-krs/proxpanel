@@ -37,6 +37,7 @@ import {
   MainPage,
   Navigation,
   navigationHref,
+  publishingTabLabel,
   readNavigation,
   serverTabLabels,
 } from './navigation';
@@ -106,6 +107,8 @@ export function App() {
     pageTitle = name ? `${tabLabel} · ${name}` : tabLabel;
   } else if (page === 'integrations' && navigation.page === 'integrations') {
     pageTitle = `${integrationTabLabel(navigation.tab, lang)} · ${t.integrations}`;
+  } else if (page === 'publishing' && navigation.page === 'publishing') {
+    pageTitle = `${publishingTabLabel(navigation.tab, lang)} · ${t.publishing}`;
   } else if (page === 'account') {
     pageTitle = !isAdmin || accountSettingsOpened ? `${t.accountSettings} · ${t.account}` : t.account;
   }
@@ -403,9 +406,12 @@ export function App() {
             />
           )}
 
-          {page === 'publishing' && isAdmin && (
+          {page === 'publishing' && navigation.page === 'publishing' && isAdmin && (
             <PublishingView
               lang={lang}
+              tab={navigation.tab}
+              onTabChange={(tab) => navigate({ page: 'publishing', tab })}
+              runtimeName={runtimeName}
               proxlane={proxlane}
               servers={servers}
               onOpenProxlaneSettings={() => setShowProxlaneModal(true)}

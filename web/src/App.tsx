@@ -62,7 +62,6 @@ export function App() {
 
   const [booting, setBooting] = useState(true);
   const [setupCompleted, setSetupCompleted] = useState(true);
-  const [mockProxlane, setMockProxlane] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [lang, setLang] = useState<Lang>(() =>
     localStorage.getItem('proxpanel_lang') === 'en' ? 'en' : 'ja'
@@ -175,11 +174,10 @@ export function App() {
   useEffect(() => {
     (async () => {
       try {
-        const st = await apiFetch<{ setup_completed: boolean; mock_proxlane: boolean; runtime_name: string }>(
+        const st = await apiFetch<{ setup_completed: boolean; runtime_name: string }>(
           '/api/v1/setup/status'
         );
         setSetupCompleted(st.setup_completed);
-        setMockProxlane(st.mock_proxlane);
         setRuntimeName(st.runtime_name);
         if (st.setup_completed) {
           const me = await apiFetch<{ user: User }>('/api/v1/auth/me');
@@ -215,7 +213,6 @@ export function App() {
       <SetupWizardView
         lang={lang}
         onToggleLang={toggleLang}
-        mockProxlane={mockProxlane}
         onSuccess={(u) => {
           setSetupCompleted(true);
           setUser(u);

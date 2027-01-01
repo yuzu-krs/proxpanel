@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
 import {
   Alert,
-  Anchor,
-  Box,
   Button,
   Center,
-  Divider,
   Group,
   Paper,
   PasswordInput,
@@ -22,19 +19,16 @@ import { Lang, tr } from '../i18n';
 export function SetupWizardView({
   lang,
   onToggleLang,
-  mockProxlane,
   onSuccess,
 }: {
   lang: Lang;
   onToggleLang: () => void;
-  mockProxlane: boolean;
   onSuccess: (user: User) => void;
 }) {
   const [email, setEmail] = useState('admin@example.com');
   const [username, setUsername] = useState('admin');
   const [displayName, setDisplayName] = useState('Administrator');
   const [password, setPassword] = useState('');
-  const [proxlaneToken, setProxlaneToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
 
@@ -50,7 +44,6 @@ export function SetupWizardView({
           username,
           display_name: displayName,
           password,
-          proxlane_token: proxlaneToken,
         }),
       });
       onSuccess(res.user);
@@ -129,36 +122,6 @@ export function SetupWizardView({
               value={password}
               onChange={(e) => setPassword(e.currentTarget.value)}
             />
-
-            <Divider
-              my={4}
-              label={tr(lang, 'Proxlane トンネル連携 (任意)', 'Proxlane Tunnel Integration (Optional)')}
-              labelPosition="left"
-            />
-
-            <Box>
-              <Group justify="space-between" mb={4}>
-                <Text size="xs" fw={500}>
-                  PROXLANE_AGENT_TOKEN
-                </Text>
-                {mockProxlane && (
-                  <Anchor
-                    component="button"
-                    type="button"
-                    size="xs"
-                    onClick={() => setProxlaneToken('pxl_pro_demo_token_2026')}
-                  >
-                    {tr(lang, '開発用モックトークンをセット', 'Use demo mock token')}
-                  </Anchor>
-                )}
-              </Group>
-              <PasswordInput
-                placeholder="pxl_..."
-                value={proxlaneToken}
-                onChange={(e) => setProxlaneToken(e.currentTarget.value)}
-                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-              />
-            </Box>
 
             <Button type="submit" fullWidth loading={loading} mt="xs">
               {tr(lang, '初期化して管理コンソールを開く', 'Initialize & Open Console')}

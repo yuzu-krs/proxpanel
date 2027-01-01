@@ -396,9 +396,9 @@ export function ControlPlanePublishingView({ lang, surface, proxlane, onRefresh,
               {tr(lang, 'APIだけを公開するには専用の待受設定が必要です。', 'API-only publishing requires a dedicated listener.')}
             </Text>}
             {proxlane && !proxlane.configured && (
-              <Anchor size="xs" href={navigationHref({ page: 'panel-settings', tab: 'proxlane' })}>
-                {tr(lang, '外部公開を使うには Proxlane を連携する', 'Link Proxlane to publish externally')}
-              </Anchor>
+              <Text size="xs" c="dimmed">
+                {tr(lang, 'Proxlane が未連携です。連携後に外部公開できます。', 'Internet access requires a linked Proxlane account.')}
+              </Text>
             )}
             {enabled && tunnel?.last_error_message && <Text size="xs" c="red">{tunnel.last_error_message}</Text>}
             {panel && proxlane?.configured && tunnel && (
@@ -413,9 +413,9 @@ export function ControlPlanePublishingView({ lang, surface, proxlane, onRefresh,
               />
             )}
             {!panel && proxlane?.configured && tunnel && (
-              <Anchor size="xs" href={navigationHref({ page: 'panel-settings', tab: 'publishing' })}>
-                {tr(lang, 'パネルと共通の固定アドレス・公開期限', 'Shared fixed address and expiry settings')}
-              </Anchor>
+              <Text size="xs" c="dimmed">
+                {tr(lang, '固定アドレスと公開期限は「管理パネルの公開」で設定します。', 'Set the shared fixed address and expiry under Panel access.')}
+              </Text>
             )}
           </Stack>
         </Paper>

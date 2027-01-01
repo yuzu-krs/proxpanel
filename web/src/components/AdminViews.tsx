@@ -18,27 +18,23 @@ import {
   Stack,
   Switch,
   Table,
-  Tabs,
   Text,
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { Bell, Check, Copy, FileCode, KeyRound, Send, Settings, Trash2 } from 'lucide-react';
+import { Bell, Check, Copy, FileCode, Send, Settings, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import {
   AuditLog,
   DiscordNotificationView,
   ExternalAPIKey,
   GameTemplate,
-  ProxlaneOverview,
   User,
   WebhookDelivery,
   WebhookEndpoint,
 } from '../types';
 import { dict, formatDateTime, Lang, tr } from '../i18n';
-import { IntegrationTab, integrationTabLabel, navigationHref } from '../navigation';
 import { useConfirmDialog } from './ConfirmModal';
-import { PublicationAddress } from './PublishingView';
 
 // --- 1. Users Admin Table ---
 
@@ -382,19 +378,11 @@ export function UsersAdminView({
   );
 }
 
-// --- 2. Unified API Keys & Notifications (Discord + Outbound Webhooks) ---
-
-export function IntegrationsAdminView({
+export function ExternalAPIKeysView({
   lang = 'ja',
-  proxlane,
-  tab,
-  onTabChange,
   notify,
 }: {
   lang?: Lang;
-  proxlane: ProxlaneOverview | null;
-  tab: IntegrationTab;
-  onTabChange: (tab: IntegrationTab) => void;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
@@ -410,6 +398,325 @@ export function IntegrationsAdminView({
   // Personal Access Token (Client API)
   const [patName, setPatName] = useState('');
   const [issuedPat, setIssuedPat] = useState('');
+
+  const loadKeys = () => {
+    apiFetch<{ data: ExternalAPIKey[]; available_scopes: string[] }>(
+      '/api/v1/admin/external-keys'
+    ).then((res) => {
+      setKeys(res.data);
+      setScopes(res.available_scopes);
+      if (selectedScopes.length === 0) setSelectedScopes(res.available_scopes);
+    });
+  };
+
+  useEffect(() => {
+    loadKeys();
+  }, []);
+
+  return (
+    <Stack gap="md">
+      {/* Application API Keys */}
+      <Paper p="md">
+        <Text fw={600} size="sm" mb={4}>
+          {tr(
+            lang,
+            'Application API キー（契約サイト・自動プロビジョニング用）',
+            'Application API Keys (Billing & Provisioning)'
+          )}
+        </Text>
+        <Text size="xs" c="dimmed" mb="xs">
+          {tr(
+            lang,
+            '/api/external/v1 向けのスコープ制限・IP制限付きキーを発行します。',
+            'Scoped and IP-restricted keys for /api/external/v1 provisioning endpoints.'
+          )}
+        </Text>
+
+        {issuedPlainKey && (
+          <Alert color="teal" variant="light" mb="sm" py="xs">
+            <Group justify="space-between">
+              <Code className="mono-num">{issuedPlainKey}</Code>
+              <CopyButton value={issuedPlainKey}>
+                {({ copied, copy }) => (
+                  <Button
+                    size="compact-xs"
+                    leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                    onClick={copy}
+                  >
+                    {copied
+                      ? tr(lang, 'コピー済み', 'Copied')
+                      : tr(lang, 'シークレットをコピー', 'Copy Secret')}
+                  </Button>
+                )}
+              </CopyButton>
+            </Group>
+          </Alert>
+        )}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const ips = allowedIps
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const res = await apiFetch<{ plain_key: string }>('/api/v1/admin/external-keys', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name: keyName,
+                  scopes: selectedScopes,
+                  allowed_ips: ips,
+                }),
+              });
+              setIssuedPlainKey(res.plain_key);
+              setKeyName('');
+              loadKeys();
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mb="xs">
+            <TextInput
+              required
+              placeholder={tr(
+                lang,
+                'キー名 (例: Billing Production)',
+                'Key Name (e.g. Billing Production)'
+              )}
+              value={keyName}
+              onChange={(e) => setKeyName(e.currentTarget.value)}
+            />
+            <TextInput
+              placeholder={tr(
+                lang,
+                '許可IP / CIDR カンマ区切り (空欄=制限なし)',
+                'Allowed IPs / CIDR (blank = unrestricted)'
+              )}
+              value={allowedIps}
+              onChange={(e) => setAllowedIps(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+          </SimpleGrid>
+
+          <Checkbox.Group value={selectedScopes} onChange={setSelectedScopes} mb="sm">
+            <Group gap="sm">
+              {scopes.map((sc) => (
+                <Checkbox
+                  key={sc}
+                  size="xs"
+                  value={sc}
+                  label={<Code className="mono-num">{sc}</Code>}
+                />
+              ))}
+            </Group>
+          </Checkbox.Group>
+
+          <Button type="submit">{tr(lang, 'Application API キー発行', 'Generate API Key')}</Button>
+        </form>
+
+        <Table.ScrollContainer minWidth={580} type="native" mt="sm">
+          <Table>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+                <Table.Th w={150}>{tr(lang, 'プレフィックス', 'PREFIX')}</Table.Th>
+                <Table.Th>{tr(lang, 'スコープ', 'SCOPES')}</Table.Th>
+                <Table.Th w={170}>{tr(lang, '最終使用', 'LAST USED')}</Table.Th>
+                <Table.Th ta="right" w={130}>
+                  {tr(lang, '操作', 'ACTIONS')}
+                </Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {keys.map((k) => (
+                <Table.Tr key={k.id}>
+                  <Table.Td>
+                    <Group gap={6}>
+                      <Text size="xs" fw={600}>
+                        {k.name}
+                      </Text>
+                      {k.is_revoked && (
+                        <Badge size="xs" color="red" variant="outline">
+                          {tr(lang, '失効済み', 'REVOKED')}
+                        </Badge>
+                      )}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td>
+                    <Code className="mono-num">{k.key_prefix}...</Code>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="xs" ff="monospace" c="dimmed">
+                      {k.scopes.join(', ')}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="xs" className="mono-num" c="dimmed">
+                      {formatDateTime(k.last_used_at, lang)}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td ta="right">
+                    <Group gap={6} justify="flex-end">
+                      {!k.is_revoked && (
+                        <Button
+                          size="compact-xs"
+                          color="yellow"
+                          variant="outline"
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(
+                                lang,
+                                'API キーを失効させますか？',
+                                'Revoke Application API Key?'
+                              ),
+                              message: tr(
+                                lang,
+                                `「${k.name}」(${k.key_prefix}...) を失効させると、このキーを使用している外部システムからの API 呼び出しは即座に拒否されます。`,
+                                `Revoking "${k.name}" (${k.key_prefix}...) will immediately block external API requests using this key.`
+                              ),
+                              confirmLabel: tr(lang, '失効させる', 'Revoke Key'),
+                              color: 'yellow',
+                              onConfirm: async () => {
+                                try {
+                                  await apiFetch(`/api/v1/admin/external-keys/${k.id}/revoke`, {
+                                    method: 'POST',
+                                  });
+                                  loadKeys();
+                                  notify(
+                                    tr(lang, 'API キーを失効させました', 'API key revoked')
+                                  );
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            })
+                          }
+                        >
+                          {tr(lang, '失効', 'Revoke')}
+                        </Button>
+                      )}
+                      <ActionIcon
+                        size="sm"
+                        color="red"
+                        variant="subtle"
+                        onClick={() =>
+                          askConfirm({
+                            title: tr(
+                              lang,
+                              'API キーを削除しますか？',
+                              'Delete Application API Key?'
+                            ),
+                            message: tr(
+                              lang,
+                              `「${k.name}」(${k.key_prefix}...) を完全に削除します。この操作は取り消せません。`,
+                              `Permanently delete API key "${k.name}" (${k.key_prefix}...)? This action cannot be undone.`
+                            ),
+                            confirmLabel: tr(lang, '削除する', 'Delete Key'),
+                            color: 'red',
+                            onConfirm: async () => {
+                              try {
+                                await apiFetch(`/api/v1/admin/external-keys/${k.id}`, {
+                                  method: 'DELETE',
+                                });
+                                loadKeys();
+                                notify(tr(lang, 'API キーを削除しました', 'API key deleted'));
+                              } catch (ex: any) {
+                                notify(ex.message, true);
+                              }
+                            },
+                          })
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </ActionIcon>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      </Paper>
+
+      {/* Personal access tokens for the client API */}
+      <Paper p="md">
+        <Text fw={600} size="sm" mb={4}>
+          {tr(
+            lang,
+            '個人アクセストークン（ローカル Client API / CLI 自動化用）',
+            'Personal Access Token (Local Client API / Scripts)'
+          )}
+        </Text>
+        <Text size="xs" c="dimmed" mb="xs">
+          {tr(
+            lang,
+            'LAN 内のスクリプト等から /api/v1/* を呼び出すための Bearer トークンを発行します。',
+            'Issue a Bearer token to call /api/v1/* from local scripts or automation tools.'
+          )}
+        </Text>
+        {issuedPat && (
+          <Alert color="teal" variant="light" mb="xs" py="xs">
+            <Group justify="space-between">
+              <Code className="mono-num">{issuedPat}</Code>
+              <CopyButton value={issuedPat}>
+                {({ copied, copy }) => (
+                  <Button
+                    size="compact-xs"
+                    leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
+                    onClick={copy}
+                  >
+                    {copied ? tr(lang, 'コピー済み', 'Copied') : tr(lang, 'コピー', 'Copy')}
+                  </Button>
+                )}
+              </CopyButton>
+            </Group>
+          </Alert>
+        )}
+        <Group gap="xs">
+          <TextInput
+            style={{ flex: 1 }}
+            placeholder={tr(
+              lang,
+              'トークン名 (例: Local CLI)',
+              'Token Name (e.g. Local CLI)'
+            )}
+            value={patName}
+            onChange={(e) => setPatName(e.currentTarget.value)}
+          />
+          <Button
+            variant="default"
+            onClick={async () => {
+              try {
+                const res = await apiFetch<{ plain_token: string }>('/api/v1/auth/tokens', {
+                  method: 'POST',
+                  body: JSON.stringify({ name: patName }),
+                });
+                setIssuedPat(res.plain_token);
+                setPatName('');
+              } catch (ex: any) {
+                notify(ex.message, true);
+              }
+            }}
+          >
+            {tr(lang, '個人トークン発行', 'Issue Personal Token')}
+          </Button>
+        </Group>
+      </Paper>
+      {confirmModal}
+    </Stack>
+  );
+}
+
+export function NotificationsAdminView({
+  lang = 'ja',
+  notify,
+}: {
+  lang?: Lang;
+  notify: (msg: string, isErr?: boolean) => void;
+}) {
+  const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   // Outbound Webhooks
   const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
@@ -430,16 +737,7 @@ export function IntegrationsAdminView({
   const [savingDiscord, setSavingDiscord] = useState(false);
   const [testingDiscord, setTestingDiscord] = useState(false);
 
-  const extTunnel = proxlane?.external_api_tunnel;
-
   const loadAll = () => {
-    apiFetch<{ data: ExternalAPIKey[]; available_scopes: string[] }>(
-      '/api/v1/admin/external-keys'
-    ).then((res) => {
-      setKeys(res.data);
-      setScopes(res.available_scopes);
-      if (selectedScopes.length === 0) setSelectedScopes(res.available_scopes);
-    });
     apiFetch<{ data: WebhookEndpoint[] }>('/api/v1/admin/webhooks').then((r) =>
       setWebhooks(r.data)
     );
@@ -477,626 +775,291 @@ export function IntegrationsAdminView({
 
   return (
     <Stack gap="md">
-      <Box>
-        <Text fw={700} size="md">
-          {tr(lang, 'API・通知連携', 'API Keys & Alert Integrations')}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {tr(
-            lang,
-            '外部プロビジョニング API・各種 API トークン・Discord アラート・Webhook 通知を一元管理します。',
-            'Manage External Provisioning API tunnels, API tokens, Discord alerts, and outbound Webhooks in one place.'
-          )}
-        </Text>
-      </Box>
+      <Text component="h1" fw={700} size="lg" m={0}>{tr(lang, '通知連携', 'Notifications')}</Text>
+      {/* 1. Discord Webhook Alerts */}
+      <Paper p="md">
+        <Group justify="space-between" mb="sm" wrap="wrap">
+          <Group gap="xs">
+            <Bell size={15} color="var(--mantine-color-teal-5)" />
+            <Text fw={600} size="sm">
+              {tr(lang, 'Discord アラート通知', 'Discord Webhook Alerts')}
+            </Text>
+            {discordCfg?.configured ? (
+              <Badge color="teal" variant="outline" className="mono-num">
+                {tr(lang, '設定済み', 'CONFIGURED')} ({discordCfg.webhook_masked})
+              </Badge>
+            ) : (
+              <Badge color="gray" variant="outline">
+                {tr(lang, '未設定', 'UNCONFIGURED')}
+              </Badge>
+            )}
+          </Group>
 
-      <Tabs value={tab} onChange={(value) => value && onTabChange(value as IntegrationTab)}>
-        <Tabs.List aria-label={tr(lang, 'API・通知連携', 'API & Alerts')}>
-          <Tabs.Tab value="api" leftSection={<KeyRound size={14} />}>
-            {integrationTabLabel('api', lang)}
-          </Tabs.Tab>
-          <Tabs.Tab value="notifications" leftSection={<Bell size={14} />}>
-            {integrationTabLabel('notifications', lang)}
-          </Tabs.Tab>
-        </Tabs.List>
+          <Switch
+            size="xs"
+            label={tr(lang, 'Discord 通知を有効化', 'Enable Discord Alerts')}
+            checked={discordEnabled}
+            onChange={(e) => setDiscordEnabled(e.currentTarget.checked)}
+          />
+        </Group>
 
-        {/* Sub-tab 1: API Keys & Tokens */}
-        <Tabs.Panel value="api" pt="md">
-          <Stack gap="md">
-            <Paper p="sm">
-              <Group justify="space-between" gap="xs">
-                <Stack gap={4}>
-                  <Text size="sm" fw={600}>{tr(lang, '外部APIの接続先', 'External API address')}</Text>
-                  <PublicationAddress lang={lang} enabled={extTunnel?.enabled ?? false}
-                    status={extTunnel?.tunnel_status}
-                    address={extTunnel?.public_url ? extTunnel.public_url + '/api/external/v1' : undefined} />
-                </Stack>
-                <Button component="a" href={navigationHref({ page: 'publishing', tab: 'api' })} variant="default">
-                  {dict[lang].publishing}
-                </Button>
-              </Group>
-            </Paper>
-
-            {/* Application API Keys */}
-            <Paper p="md">
-              <Text fw={600} size="sm" mb={4}>
-                {tr(
-                  lang,
-                  'Application API キー（契約サイト・自動プロビジョニング用）',
-                  'Application API Keys (Billing & Provisioning)'
-                )}
-              </Text>
-              <Text size="xs" c="dimmed" mb="xs">
-                {tr(
-                  lang,
-                  '/api/external/v1 向けのスコープ制限・IP制限付きキーを発行します。',
-                  'Scoped and IP-restricted keys for /api/external/v1 provisioning endpoints.'
-                )}
-              </Text>
-
-              {issuedPlainKey && (
-                <Alert color="teal" variant="light" mb="sm" py="xs">
-                  <Group justify="space-between">
-                    <Code className="mono-num">{issuedPlainKey}</Code>
-                    <CopyButton value={issuedPlainKey}>
-                      {({ copied, copy }) => (
-                        <Button
-                          size="compact-xs"
-                          leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                          onClick={copy}
-                        >
-                          {copied
-                            ? tr(lang, 'コピー済み', 'Copied')
-                            : tr(lang, 'シークレットをコピー', 'Copy Secret')}
-                        </Button>
-                      )}
-                    </CopyButton>
-                  </Group>
-                </Alert>
-              )}
-
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    const ips = allowedIps
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter(Boolean);
-                    const res = await apiFetch<{ plain_key: string }>('/api/v1/admin/external-keys', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        name: keyName,
-                        scopes: selectedScopes,
-                        allowed_ips: ips,
-                      }),
-                    });
-                    setIssuedPlainKey(res.plain_key);
-                    setKeyName('');
-                    loadAll();
-                  } catch (ex: any) {
-                    notify(ex.message, true);
-                  }
-                }}
-              >
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mb="xs">
-                  <TextInput
-                    required
-                    placeholder={tr(
-                      lang,
-                      'キー名 (例: Billing Production)',
-                      'Key Name (e.g. Billing Production)'
-                    )}
-                    value={keyName}
-                    onChange={(e) => setKeyName(e.currentTarget.value)}
-                  />
-                  <TextInput
-                    placeholder={tr(
-                      lang,
-                      '許可IP / CIDR カンマ区切り (空欄=制限なし)',
-                      'Allowed IPs / CIDR (blank = unrestricted)'
-                    )}
-                    value={allowedIps}
-                    onChange={(e) => setAllowedIps(e.currentTarget.value)}
-                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                  />
-                </SimpleGrid>
-
-                <Checkbox.Group value={selectedScopes} onChange={setSelectedScopes} mb="sm">
-                  <Group gap="sm">
-                    {scopes.map((sc) => (
-                      <Checkbox
-                        key={sc}
-                        size="xs"
-                        value={sc}
-                        label={<Code className="mono-num">{sc}</Code>}
-                      />
-                    ))}
-                  </Group>
-                </Checkbox.Group>
-
-                <Button type="submit">{tr(lang, 'Application API キー発行', 'Generate API Key')}</Button>
-              </form>
-
-              <Table mt="sm">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
-                    <Table.Th w={150}>{tr(lang, 'プレフィックス', 'PREFIX')}</Table.Th>
-                    <Table.Th>{tr(lang, 'スコープ', 'SCOPES')}</Table.Th>
-                    <Table.Th w={170}>{tr(lang, '最終使用', 'LAST USED')}</Table.Th>
-                    <Table.Th ta="right" w={130}>
-                      {tr(lang, '操作', 'ACTIONS')}
-                    </Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {keys.map((k) => (
-                    <Table.Tr key={k.id}>
-                      <Table.Td>
-                        <Group gap={6}>
-                          <Text size="xs" fw={600}>
-                            {k.name}
-                          </Text>
-                          {k.is_revoked && (
-                            <Badge size="xs" color="red" variant="outline">
-                              {tr(lang, '失効済み', 'REVOKED')}
-                            </Badge>
-                          )}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Code className="mono-num">{k.key_prefix}...</Code>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="xs" ff="monospace" c="dimmed">
-                          {k.scopes.join(', ')}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="xs" className="mono-num" c="dimmed">
-                          {formatDateTime(k.last_used_at, lang)}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td ta="right">
-                        <Group gap={6} justify="flex-end">
-                          {!k.is_revoked && (
-                            <Button
-                              size="compact-xs"
-                              color="yellow"
-                              variant="outline"
-                              onClick={() =>
-                                askConfirm({
-                                  title: tr(
-                                    lang,
-                                    'API キーを失効させますか？',
-                                    'Revoke Application API Key?'
-                                  ),
-                                  message: tr(
-                                    lang,
-                                    `「${k.name}」(${k.key_prefix}...) を失効させると、このキーを使用している外部システムからの API 呼び出しは即座に拒否されます。`,
-                                    `Revoking "${k.name}" (${k.key_prefix}...) will immediately block external API requests using this key.`
-                                  ),
-                                  confirmLabel: tr(lang, '失効させる', 'Revoke Key'),
-                                  color: 'yellow',
-                                  onConfirm: async () => {
-                                    try {
-                                      await apiFetch(`/api/v1/admin/external-keys/${k.id}/revoke`, {
-                                        method: 'POST',
-                                      });
-                                      loadAll();
-                                      notify(
-                                        tr(lang, 'API キーを失効させました', 'API key revoked')
-                                      );
-                                    } catch (ex: any) {
-                                      notify(ex.message, true);
-                                    }
-                                  },
-                                })
-                              }
-                            >
-                              {tr(lang, '失効', 'Revoke')}
-                            </Button>
-                          )}
-                          <ActionIcon
-                            size="sm"
-                            color="red"
-                            variant="subtle"
-                            onClick={() =>
-                              askConfirm({
-                                title: tr(
-                                  lang,
-                                  'API キーを削除しますか？',
-                                  'Delete Application API Key?'
-                                ),
-                                message: tr(
-                                  lang,
-                                  `「${k.name}」(${k.key_prefix}...) を完全に削除します。この操作は取り消せません。`,
-                                  `Permanently delete API key "${k.name}" (${k.key_prefix}...)? This action cannot be undone.`
-                                ),
-                                confirmLabel: tr(lang, '削除する', 'Delete Key'),
-                                color: 'red',
-                                onConfirm: async () => {
-                                  try {
-                                    await apiFetch(`/api/v1/admin/external-keys/${k.id}`, {
-                                      method: 'DELETE',
-                                    });
-                                    loadAll();
-                                    notify(tr(lang, 'API キーを削除しました', 'API key deleted'));
-                                  } catch (ex: any) {
-                                    notify(ex.message, true);
-                                  }
-                                },
-                              })
-                            }
-                          >
-                            <Trash2 size={13} />
-                          </ActionIcon>
-                        </Group>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Paper>
-
-            {/* Personal Access Token (Client API) — Consolidated here from Account Settings! */}
-            <Paper p="md">
-              <Text fw={600} size="sm" mb={4}>
-                {tr(
-                  lang,
-                  '個人アクセストークン（ローカル Client API / CLI 自動化用）',
-                  'Personal Access Token (Local Client API / Scripts)'
-                )}
-              </Text>
-              <Text size="xs" c="dimmed" mb="xs">
-                {tr(
-                  lang,
-                  'LAN 内のスクリプト等から /api/v1/* を呼び出すための Bearer トークンを発行します。',
-                  'Issue a Bearer token to call /api/v1/* from local scripts or automation tools.'
-                )}
-              </Text>
-              {issuedPat && (
-                <Alert color="teal" variant="light" mb="xs" py="xs">
-                  <Group justify="space-between">
-                    <Code className="mono-num">{issuedPat}</Code>
-                    <CopyButton value={issuedPat}>
-                      {({ copied, copy }) => (
-                        <Button
-                          size="compact-xs"
-                          leftSection={copied ? <Check size={12} /> : <Copy size={12} />}
-                          onClick={copy}
-                        >
-                          {copied ? tr(lang, 'コピー済み', 'Copied') : tr(lang, 'コピー', 'Copy')}
-                        </Button>
-                      )}
-                    </CopyButton>
-                  </Group>
-                </Alert>
-              )}
-              <Group gap="xs">
-                <TextInput
-                  style={{ flex: 1 }}
-                  placeholder={tr(
+        <Stack gap="sm">
+          <PasswordInput
+            label="Discord Webhook URL"
+            placeholder={
+              discordCfg?.configured
+                ? tr(
                     lang,
-                    'トークン名 (例: Local CLI)',
-                    'Token Name (e.g. Local CLI)'
-                  )}
-                  value={patName}
-                  onChange={(e) => setPatName(e.currentTarget.value)}
-                />
-                <Button
-                  variant="default"
-                  onClick={async () => {
-                    try {
-                      const res = await apiFetch<{ plain_token: string }>('/api/v1/auth/tokens', {
-                        method: 'POST',
-                        body: JSON.stringify({ name: patName }),
-                      });
-                      setIssuedPat(res.plain_token);
-                      setPatName('');
-                    } catch (ex: any) {
-                      notify(ex.message, true);
+                    '変更する場合のみ新しい https://discord.com/api/webhooks/... を入力',
+                    'Enter a new https://discord.com/api/webhooks/... URL only to replace it'
+                  )
+                : 'https://discord.com/api/webhooks/...'
+            }
+            value={discordUrl}
+            onChange={(e) => setDiscordUrl(e.currentTarget.value)}
+            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+          />
+
+          <Box>
+            <Text size="xs" fw={600} mb={6}>
+              {tr(lang, '通知対象イベント', 'Subscribed Events')}
+            </Text>
+            <Stack gap={6}>
+              {(
+                discordCfg?.available_events || [
+                  'server.crashed',
+                  'backup.completed',
+                  'proxlane.alert',
+                ]
+              ).map((ev) => (
+                <Checkbox
+                  key={ev}
+                  size="xs"
+                  label={discordEventLabels[ev] || ev}
+                  checked={discordEvents.includes(ev)}
+                  onChange={(e) => {
+                    if (e.currentTarget.checked) {
+                      setDiscordEvents([...discordEvents, ev]);
+                    } else {
+                      setDiscordEvents(discordEvents.filter((x) => x !== ev));
                     }
                   }}
-                >
-                  {tr(lang, '個人トークン発行', 'Issue Personal Token')}
-                </Button>
-              </Group>
-            </Paper>
-          </Stack>
-        </Tabs.Panel>
-
-        {/* Sub-tab 2: Discord & Outbound Webhooks */}
-        <Tabs.Panel value="notifications" pt="md">
-          <Stack gap="md">
-            {/* 1. Discord Webhook Alerts */}
-            <Paper p="md">
-              <Group justify="space-between" mb="sm" wrap="wrap">
-                <Group gap="xs">
-                  <Bell size={15} color="var(--mantine-color-teal-5)" />
-                  <Text fw={600} size="sm">
-                    {tr(lang, 'Discord アラート通知', 'Discord Webhook Alerts')}
-                  </Text>
-                  {discordCfg?.configured ? (
-                    <Badge color="teal" variant="outline" className="mono-num">
-                      {tr(lang, '設定済み', 'CONFIGURED')} ({discordCfg.webhook_masked})
-                    </Badge>
-                  ) : (
-                    <Badge color="gray" variant="outline">
-                      {tr(lang, '未設定', 'UNCONFIGURED')}
-                    </Badge>
-                  )}
-                </Group>
-
-                <Switch
-                  size="xs"
-                  label={tr(lang, 'Discord 通知を有効化', 'Enable Discord Alerts')}
-                  checked={discordEnabled}
-                  onChange={(e) => setDiscordEnabled(e.currentTarget.checked)}
                 />
-              </Group>
+              ))}
+            </Stack>
+          </Box>
 
-              <Stack gap="sm">
-                <PasswordInput
-                  label="Discord Webhook URL"
-                  placeholder={
-                    discordCfg?.configured
-                      ? tr(
+          <Group justify="space-between" mt="xs">
+            <Button
+              variant="default"
+              leftSection={<Send size={13} />}
+              disabled={!discordCfg?.configured}
+              loading={testingDiscord}
+              onClick={async () => {
+                setTestingDiscord(true);
+                try {
+                  await apiFetch('/api/v1/admin/notifications/discord/test', {
+                    method: 'POST',
+                  });
+                  notify(
+                    tr(
+                      lang,
+                      'Discord へテスト通知を送信しました',
+                      'Sent test alert to Discord'
+                    )
+                  );
+                } catch (ex: any) {
+                  notify(ex.message, true);
+                } finally {
+                  setTestingDiscord(false);
+                }
+              }}
+            >
+              {tr(lang, 'テスト通知を送信', 'Send Test Alert')}
+            </Button>
+
+            <Button
+              loading={savingDiscord}
+              onClick={async () => {
+                setSavingDiscord(true);
+                try {
+                  const updated = await apiFetch<DiscordNotificationView>(
+                    '/api/v1/admin/notifications/discord',
+                    {
+                      method: 'PUT',
+                      body: JSON.stringify({
+                        enabled: discordEnabled,
+                        webhook_url: discordUrl,
+                        events: discordEvents,
+                      }),
+                    }
+                  );
+                  setDiscordCfg(updated);
+                  setDiscordUrl('');
+                  notify(
+                    tr(
+                      lang,
+                      'Discord 通知設定を保存しました',
+                      'Saved Discord notification settings'
+                    )
+                  );
+                } catch (ex: any) {
+                  notify(ex.message, true);
+                } finally {
+                  setSavingDiscord(false);
+                }
+              }}
+            >
+              {tr(lang, 'Discord 設定を保存', 'Save Discord Settings')}
+            </Button>
+          </Group>
+        </Stack>
+      </Paper>
+
+      {/* 2. Outbound HMAC-SHA256 Webhooks */}
+      <Paper p="md">
+        <Text fw={600} size="sm" mb={4}>
+          {tr(
+            lang,
+            'システム連携 Outbound Webhook (HMAC-SHA256)',
+            'System Outbound Webhooks (HMAC-SHA256)'
+          )}
+        </Text>
+        <Text size="xs" c="dimmed" mb="xs">
+          {tr(
+            lang,
+            '外部システムへ署名付きイベントペイロードを自動送信します。',
+            'Delivers signed JSON event payloads to external billing or monitoring systems.'
+          )}
+        </Text>
+
+        {issuedWhSecret && (
+          <Alert color="teal" variant="light" mb="sm" py="xs">
+            <Text size="xs" ff="monospace">
+              Signing Secret: <strong>{issuedWhSecret}</strong>
+            </Text>
+          </Alert>
+        )}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const res = await apiFetch<{ signing_secret: string }>(
+                '/api/v1/admin/webhooks',
+                {
+                  method: 'POST',
+                  body: JSON.stringify({ name: whName, target_url: whUrl }),
+                }
+              );
+              setIssuedWhSecret(res.signing_secret);
+              setWhName('');
+              setWhUrl('');
+              loadAll();
+            } catch (ex: any) {
+              notify(ex.message, true);
+            }
+          }}
+        >
+          <Group gap="xs" mb="sm">
+            <TextInput
+              required
+              placeholder={tr(lang, 'Webhook 名', 'Webhook Name')}
+              value={whName}
+              onChange={(e) => setWhName(e.currentTarget.value)}
+            />
+            <TextInput
+              style={{ flex: 1 }}
+              required
+              placeholder="https://billing.example.com/webhooks/proxpanel"
+              value={whUrl}
+              onChange={(e) => setWhUrl(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+            <Button type="submit">{tr(lang, '登録', 'Register')}</Button>
+          </Group>
+        </form>
+
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
+              <Table.Th>{tr(lang, '送信先 URL', 'ENDPOINT URL')}</Table.Th>
+              <Table.Th ta="right" w={80}>
+                {tr(lang, '削除', 'DELETE')}
+              </Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {webhooks.map((wh) => (
+              <Table.Tr key={wh.id}>
+                <Table.Td>
+                  <Text size="xs" fw={600}>
+                    {wh.name}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Code className="mono-num">{wh.target_url}</Code>
+                </Table.Td>
+                <Table.Td ta="right">
+                  <ActionIcon
+                    size="sm"
+                    color="red"
+                    variant="subtle"
+                    onClick={() =>
+                      askConfirm({
+                        title: tr(
                           lang,
-                          '変更する場合のみ新しい https://discord.com/api/webhooks/... を入力',
-                          'Enter a new https://discord.com/api/webhooks/... URL only to replace it'
-                        )
-                      : 'https://discord.com/api/webhooks/...'
-                  }
-                  value={discordUrl}
-                  onChange={(e) => setDiscordUrl(e.currentTarget.value)}
-                  styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                />
-
-                <Box>
-                  <Text size="xs" fw={600} mb={6}>
-                    {tr(lang, '通知対象イベント', 'Subscribed Events')}
-                  </Text>
-                  <Stack gap={6}>
-                    {(
-                      discordCfg?.available_events || [
-                        'server.crashed',
-                        'backup.completed',
-                        'proxlane.alert',
-                      ]
-                    ).map((ev) => (
-                      <Checkbox
-                        key={ev}
-                        size="xs"
-                        label={discordEventLabels[ev] || ev}
-                        checked={discordEvents.includes(ev)}
-                        onChange={(e) => {
-                          if (e.currentTarget.checked) {
-                            setDiscordEvents([...discordEvents, ev]);
-                          } else {
-                            setDiscordEvents(discordEvents.filter((x) => x !== ev));
+                          'Outbound Webhook を削除しますか？',
+                          'Delete Outbound Webhook?'
+                        ),
+                        message: tr(
+                          lang,
+                          `「${wh.name}」(${wh.target_url}) へのイベント配信を停止し、登録を削除します。`,
+                          `Stop delivering events to "${wh.name}" (${wh.target_url}) and delete this webhook?`
+                        ),
+                        confirmLabel: tr(lang, '削除する', 'Delete Webhook'),
+                        color: 'red',
+                        onConfirm: async () => {
+                          try {
+                            await apiFetch(`/api/v1/admin/webhooks/${wh.id}`, {
+                              method: 'DELETE',
+                            });
+                            loadAll();
+                            notify(tr(lang, 'Webhook を削除しました', 'Webhook deleted'));
+                          } catch (ex: any) {
+                            notify(ex.message, true);
                           }
-                        }}
-                      />
-                    ))}
-                  </Stack>
-                </Box>
-
-                <Group justify="space-between" mt="xs">
-                  <Button
-                    variant="default"
-                    leftSection={<Send size={13} />}
-                    disabled={!discordCfg?.configured}
-                    loading={testingDiscord}
-                    onClick={async () => {
-                      setTestingDiscord(true);
-                      try {
-                        await apiFetch('/api/v1/admin/notifications/discord/test', {
-                          method: 'POST',
-                        });
-                        notify(
-                          tr(
-                            lang,
-                            'Discord へテスト通知を送信しました',
-                            'Sent test alert to Discord'
-                          )
-                        );
-                      } catch (ex: any) {
-                        notify(ex.message, true);
-                      } finally {
-                        setTestingDiscord(false);
-                      }
-                    }}
+                        },
+                      })
+                    }
                   >
-                    {tr(lang, 'テスト通知を送信', 'Send Test Alert')}
-                  </Button>
+                    <Trash2 size={13} />
+                  </ActionIcon>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
 
-                  <Button
-                    loading={savingDiscord}
-                    onClick={async () => {
-                      setSavingDiscord(true);
-                      try {
-                        const updated = await apiFetch<DiscordNotificationView>(
-                          '/api/v1/admin/notifications/discord',
-                          {
-                            method: 'PUT',
-                            body: JSON.stringify({
-                              enabled: discordEnabled,
-                              webhook_url: discordUrl,
-                              events: discordEvents,
-                            }),
-                          }
-                        );
-                        setDiscordCfg(updated);
-                        setDiscordUrl('');
-                        notify(
-                          tr(
-                            lang,
-                            'Discord 通知設定を保存しました',
-                            'Saved Discord notification settings'
-                          )
-                        );
-                      } catch (ex: any) {
-                        notify(ex.message, true);
-                      } finally {
-                        setSavingDiscord(false);
-                      }
-                    }}
-                  >
-                    {tr(lang, 'Discord 設定を保存', 'Save Discord Settings')}
-                  </Button>
-                </Group>
-              </Stack>
-            </Paper>
-
-            {/* 2. Outbound HMAC-SHA256 Webhooks */}
-            <Paper p="md">
-              <Text fw={600} size="sm" mb={4}>
-                {tr(
-                  lang,
-                  'システム連携 Outbound Webhook (HMAC-SHA256)',
-                  'System Outbound Webhooks (HMAC-SHA256)'
-                )}
-              </Text>
-              <Text size="xs" c="dimmed" mb="xs">
-                {tr(
-                  lang,
-                  '外部システムへ署名付きイベントペイロードを自動送信します。',
-                  'Delivers signed JSON event payloads to external billing or monitoring systems.'
-                )}
-              </Text>
-
-              {issuedWhSecret && (
-                <Alert color="teal" variant="light" mb="sm" py="xs">
-                  <Text size="xs" ff="monospace">
-                    Signing Secret: <strong>{issuedWhSecret}</strong>
-                  </Text>
-                </Alert>
-              )}
-
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    const res = await apiFetch<{ signing_secret: string }>(
-                      '/api/v1/admin/webhooks',
-                      {
-                        method: 'POST',
-                        body: JSON.stringify({ name: whName, target_url: whUrl }),
-                      }
-                    );
-                    setIssuedWhSecret(res.signing_secret);
-                    setWhName('');
-                    setWhUrl('');
-                    loadAll();
-                  } catch (ex: any) {
-                    notify(ex.message, true);
-                  }
-                }}
-              >
-                <Group gap="xs" mb="sm">
-                  <TextInput
-                    required
-                    placeholder={tr(lang, 'Webhook 名', 'Webhook Name')}
-                    value={whName}
-                    onChange={(e) => setWhName(e.currentTarget.value)}
-                  />
-                  <TextInput
-                    style={{ flex: 1 }}
-                    required
-                    placeholder="https://billing.example.com/webhooks/proxpanel"
-                    value={whUrl}
-                    onChange={(e) => setWhUrl(e.currentTarget.value)}
-                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                  />
-                  <Button type="submit">{tr(lang, '登録', 'Register')}</Button>
-                </Group>
-              </form>
-
-              <Table>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>{tr(lang, '名前', 'NAME')}</Table.Th>
-                    <Table.Th>{tr(lang, '送信先 URL', 'ENDPOINT URL')}</Table.Th>
-                    <Table.Th ta="right" w={80}>
-                      {tr(lang, '削除', 'DELETE')}
-                    </Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {webhooks.map((wh) => (
-                    <Table.Tr key={wh.id}>
-                      <Table.Td>
-                        <Text size="xs" fw={600}>
-                          {wh.name}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Code className="mono-num">{wh.target_url}</Code>
-                      </Table.Td>
-                      <Table.Td ta="right">
-                        <ActionIcon
-                          size="sm"
-                          color="red"
-                          variant="subtle"
-                          onClick={() =>
-                            askConfirm({
-                              title: tr(
-                                lang,
-                                'Outbound Webhook を削除しますか？',
-                                'Delete Outbound Webhook?'
-                              ),
-                              message: tr(
-                                lang,
-                                `「${wh.name}」(${wh.target_url}) へのイベント配信を停止し、登録を削除します。`,
-                                `Stop delivering events to "${wh.name}" (${wh.target_url}) and delete this webhook?`
-                              ),
-                              confirmLabel: tr(lang, '削除する', 'Delete Webhook'),
-                              color: 'red',
-                              onConfirm: async () => {
-                                try {
-                                  await apiFetch(`/api/v1/admin/webhooks/${wh.id}`, {
-                                    method: 'DELETE',
-                                  });
-                                  loadAll();
-                                  notify(tr(lang, 'Webhook を削除しました', 'Webhook deleted'));
-                                } catch (ex: any) {
-                                  notify(ex.message, true);
-                                }
-                              },
-                            })
-                          }
-                        >
-                          <Trash2 size={13} />
-                        </ActionIcon>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-
-              {deliveries.length > 0 && (
-                <Box mt="sm">
-                  <Text size="xs" fw={600} c="dimmed" mb={4}>
-                    {tr(lang, '最近の配信履歴', 'RECENT DELIVERIES')}
-                  </Text>
-                  {deliveries.slice(0, 6).map((d) => (
-                    <Group key={d.id} justify="space-between" py={2}>
-                      <Code className="mono-num">
-                        {d.event_type} ({d.status})
-                      </Code>
-                      <Text size="xs" className="mono-num" c="dimmed">
-                        HTTP {d.http_status} · {formatDateTime(d.created_at, lang)}
-                      </Text>
-                    </Group>
-                  ))}
-                </Box>
-              )}
-            </Paper>
-          </Stack>
-        </Tabs.Panel>
-      </Tabs>
+        {deliveries.length > 0 && (
+          <Box mt="sm">
+            <Text size="xs" fw={600} c="dimmed" mb={4}>
+              {tr(lang, '最近の配信履歴', 'RECENT DELIVERIES')}
+            </Text>
+            {deliveries.slice(0, 6).map((d) => (
+              <Group key={d.id} justify="space-between" py={2}>
+                <Code className="mono-num">
+                  {d.event_type} ({d.status})
+                </Code>
+                <Text size="xs" className="mono-num" c="dimmed">
+                  HTTP {d.http_status} · {formatDateTime(d.created_at, lang)}
+                </Text>
+              </Group>
+            ))}
+          </Box>
+        )}
+      </Paper>
       {confirmModal}
     </Stack>
   );

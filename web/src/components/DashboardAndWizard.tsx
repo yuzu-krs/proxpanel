@@ -8,8 +8,6 @@ import {
   Button,
   Checkbox,
   Code,
-  CopyButton,
-  Divider,
   Group,
   Modal,
   NumberInput,
@@ -31,14 +29,10 @@ import {
 import {
   AlertTriangle,
   Check,
-  Copy,
   Globe,
-  Play,
   Plus,
   RefreshCw,
-  RotateCw,
   Settings,
-  Square,
   Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../api';
@@ -109,9 +103,6 @@ export function DashboardView({
   servers,
   onSelectServer,
   onOpenCreate,
-  onOpenProxlaneSettings,
-  onRefresh,
-  notify,
 }: {
   lang: Lang;
   user: User;
@@ -119,75 +110,11 @@ export function DashboardView({
   servers: Server[];
   onSelectServer: (id: string) => void;
   onOpenCreate: () => void;
-  onOpenProxlaneSettings: () => void;
-  onRefresh: () => void;
-  notify: (msg: string, isErr?: boolean) => void;
 }) {
   const t = dict[lang];
   const endpointLabel = tr(lang, 'Proxlane 公開アドレス', 'PROXLANE ENDPOINT');
   const memoryLabel = tr(lang, 'メモリ', 'MEMORY');
-  const powerLabel = tr(lang, '電源操作', 'POWER');
   const isAdmin = user.global_role === 'admin';
-  const [syncing, setSyncing] = useState(false);
-  const { askConfirm, confirmModal } = useConfirmDialog(lang);
-
-  const execPower = async (srvId: string, action: string) => {
-    try {
-      await apiFetch(`/api/v1/servers/${srvId}/power`, {
-        method: 'POST',
-        body: JSON.stringify({ action }),
-      });
-      onRefresh();
-    } catch (ex: any) {
-      notify(ex.message, true);
-    }
-  };
-
-  const quickPower = (e: React.MouseEvent, srv: Server, action: string) => {
-    e.stopPropagation();
-    if (action === 'stop' && srv.status === 'running') {
-      askConfirm({
-        title: tr(lang, 'サーバーを停止しますか？', 'Stop Server?'),
-        message: tr(
-          lang,
-          `稼働中のサーバー「${srv.name}」を停止します。現在参加中のプレイヤーは切断されます。`,
-          `Stop running server "${srv.name}"? Connected players will be disconnected.`
-        ),
-        confirmLabel: tr(lang, '停止する', 'Stop Server'),
-        color: 'yellow',
-        onConfirm: () => execPower(srv.id, 'stop'),
-      });
-      return;
-    }
-    if (action === 'restart' && srv.status === 'running') {
-      askConfirm({
-        title: tr(lang, 'サーバーを再起動しますか？', 'Restart Server?'),
-        message: tr(
-          lang,
-          `稼働中のサーバー「${srv.name}」を再起動します。現在参加中のプレイヤーは一時切断されます。`,
-          `Restart running server "${srv.name}"? Connected players will be disconnected.`
-        ),
-        confirmLabel: tr(lang, '再起動する', 'Restart'),
-        color: 'yellow',
-        onConfirm: () => execPower(srv.id, 'restart'),
-      });
-      return;
-    }
-    execPower(srv.id, action);
-  };
-
-  const syncProxlane = async () => {
-    setSyncing(true);
-    try {
-      await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
-      onRefresh();
-      notify(tr(lang, 'Proxlane の枠情報を同期しました', 'Synchronized Proxlane quota & endpoints'));
-    } catch (ex: any) {
-      notify(ex.message, true);
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const bwPct =
     proxlane && proxlane.bandwidth_limit_bytes > 0
@@ -314,72 +241,10 @@ export function DashboardView({
               </SimpleGrid>
 
               {isAdmin && (
-                <Group gap={6} justify="flex-end" ml="auto">
-                  {proxlane.external_api_tunnel?.enabled && (
-                    <Group gap={4} wrap="nowrap" visibleFrom="lg">
-                      <Badge
-                        size="sm"
-                        h={30}
-                        color={
-                          proxlane.external_api_tunnel.target_surface === 'full_panel'
-                            ? 'cyan'
-                            : 'teal'
-                        }
-                        variant="light"
-                        styles={{ root: { display: 'flex', alignItems: 'center' } }}
-                      >
-                        {proxlane.external_api_tunnel.target_surface === 'full_panel'
-                          ? tr(lang, 'パネル公開中', 'PANEL PUBLIC')
-                          : tr(lang, 'API公開中', 'API PUBLIC')}
-                      </Badge>
-                      {proxlane.external_api_tunnel.public_url && (
-                        <CopyButton
-                          value={
-                            proxlane.external_api_tunnel.target_surface === 'full_panel'
-                              ? proxlane.external_api_tunnel.public_url
-                              : `${proxlane.external_api_tunnel.public_url}/api/external/v1`
-                          }
-                        >
-                          {({ copied, copy }) => (
-                            <Tooltip
-                              label={
-                                copied
-                                  ? t.copied
-                                  : proxlane.external_api_tunnel?.target_surface === 'full_panel'
-                                    ? tr(lang, 'パネル公開URLをコピー', 'Copy Panel URL')
-                                    : tr(lang, '外部API URLをコピー', 'Copy API URL')
-                              }
-                            >
-                              <ActionIcon variant="default" size={30} onClick={copy}>
-                                {copied ? <Check size={13} /> : <Copy size={13} />}
-                              </ActionIcon>
-                            </Tooltip>
-                          )}
-                        </CopyButton>
-                      )}
-                    </Group>
-                  )}
-                  <Tooltip label={tr(lang, '枠・予約ポートを同期', 'Sync Quota & Endpoints')}>
-                    <ActionIcon
-                      variant="default"
-                      size={30}
-                      loading={syncing}
-                      onClick={syncProxlane}
-                    >
-                      <RefreshCw size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <Button
-                    component="a"
-                    size="xs"
-                    h={30}
-                    variant="default"
-                    leftSection={<Settings size={13} />}
-                    href={navigationHref({ page: 'publishing', tab: 'games' })}
-                  >
-                    {t.publishing}
-                  </Button>
-                </Group>
+                <Button component="a" variant="default" ml="auto" leftSection={<Settings size={13} />}
+                  href={navigationHref({ page: 'panel-settings', tab: 'proxlane' })}>
+                  {tr(lang, 'Proxlane 連携', 'Proxlane settings')}
+                </Button>
               )}
             </Group>
           ) : (
@@ -400,7 +265,8 @@ export function DashboardView({
                 <Button
                   size="compact-xs"
                   leftSection={<Settings size={12} />}
-                  onClick={onOpenProxlaneSettings}
+                  component="a"
+                  href={navigationHref({ page: 'panel-settings', tab: 'proxlane' })}
                 >
                   {tr(lang, 'Proxlane トークンを設定', 'Configure Proxlane Token')}
                 </Button>
@@ -432,7 +298,8 @@ export function DashboardView({
                   size="compact-xs"
                   color="red"
                   variant="outline"
-                  onClick={onOpenProxlaneSettings}
+                  component="a"
+                  href={navigationHref({ page: 'panel-settings', tab: 'proxlane' })}
                 >
                   {tr(lang, 'トークンを再設定', 'Update Token')}
                 </Button>
@@ -497,9 +364,6 @@ export function DashboardView({
                 <Table.Th scope="col" role="columnheader">{endpointLabel}</Table.Th>
                 <Table.Th scope="col" role="columnheader" w="14%">CPU</Table.Th>
                 <Table.Th scope="col" role="columnheader" w="15%">{memoryLabel}</Table.Th>
-                <Table.Th scope="col" role="columnheader" ta="right" w="1%" style={{ whiteSpace: 'nowrap' }}>
-                  {powerLabel}
-                </Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody role="rowgroup">
@@ -532,9 +396,12 @@ export function DashboardView({
                           {srv.name}
                         </Text>
                       </UnstyledButton>
-                      <Text size="xs" c="dimmed" className="mono-num" style={{ overflowWrap: 'anywhere' }}>
-                        {srv.template_slug}
-                      </Text>
+                      <Group gap={6} mt={3}>
+                        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                          {srv.template_name ?? srv.template_slug}
+                        </Text>
+                        <Code>ID {srv.id.slice(-8)}</Code>
+                      </Group>
                     </Table.Td>
 
                     <Table.Td role="cell" className="dashboard-server-status">
@@ -549,13 +416,7 @@ export function DashboardView({
                       <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed" mb={4}>
                         {endpointLabel}
                       </Text>
-                      <Group gap={6}>
-                        <PublicationAddress lang={lang} enabled={p?.tunnel_enabled ?? false} status={p?.tunnel_status} address={p?.public_address} />
-                        <Button size="compact-xs" variant="subtle" component="a"
-                          href={navigationHref({ page: 'server-detail', serverId: srv.id, tab: 'publishing' })}>
-                          {t.publishing}
-                        </Button>
-                      </Group>
+                      <PublicationAddress lang={lang} enabled={p?.tunnel_enabled ?? false} status={p?.tunnel_status} address={p?.public_address} />
                     </Table.Td>
 
                     <Table.Td role="cell">
@@ -578,52 +439,6 @@ export function DashboardView({
                       <Progress value={memBar} size={4} color="teal" />
                     </Table.Td>
 
-                    <Table.Td role="cell" className="dashboard-server-power" ta="right" onClick={(e) => e.stopPropagation()}>
-                      <Text className="dashboard-server-field-label" aria-hidden="true" size="xs" c="dimmed">
-                        {powerLabel}
-                      </Text>
-                      <Group gap={4} justify="flex-end" wrap="nowrap">
-                        <Tooltip label={t.start}>
-                          <ActionIcon
-                            aria-label={t.start}
-                            size="sm"
-                            color="teal"
-                            variant="light"
-                            disabled={
-                              srv.is_suspended ||
-                              srv.status === 'running' ||
-                              srv.status === 'starting'
-                            }
-                            onClick={(e) => quickPower(e, srv, 'start')}
-                          >
-                            <Play size={13} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label={t.restart}>
-                          <ActionIcon
-                            aria-label={t.restart}
-                            size="sm"
-                            variant="default"
-                            disabled={srv.is_suspended || srv.status === 'stopped'}
-                            onClick={(e) => quickPower(e, srv, 'restart')}
-                          >
-                            <RotateCw size={13} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label={t.stop}>
-                          <ActionIcon
-                            aria-label={t.stop}
-                            size="sm"
-                            color="red"
-                            variant="light"
-                            disabled={srv.status === 'stopped'}
-                            onClick={(e) => quickPower(e, srv, 'stop')}
-                          >
-                            <Square size={13} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Group>
-                    </Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -631,28 +446,26 @@ export function DashboardView({
           </Table>
         </Paper>
       )}
-      {confirmModal}
     </Stack>
   );
 }
 
-export function ProxlaneSettingsModal({
+export function ProxlaneSettingsView({
   lang,
   proxlane,
-  onClose,
   onRefresh,
   notify,
 }: {
   lang: Lang;
   proxlane: ProxlaneOverview | null;
-  onClose: () => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
   notify: (msg: string, isErr?: boolean) => void;
 }) {
   const [tokenInput, setTokenInput] = useState('');
   const [resProto, setResProto] = useState<'http' | 'tcp' | 'udp'>('tcp');
   const [resSub, setResSub] = useState('');
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const { askConfirm, confirmModal } = useConfirmDialog(lang);
 
   const execSaveToken = async () => {
@@ -678,14 +491,14 @@ export function ProxlaneSettingsModal({
     if (proxlane?.configured) {
       askConfirm({
         title: tr(
-          lang,
-          'Automation Token を上書き更新しますか？',
-          'Replace Proxlane Automation Token?'
+        lang,
+        'Automation Token を上書き更新しますか？',
+        'Replace Proxlane Automation Token?'
         ),
         message: tr(
-          lang,
-          '現在登録されている Proxlane Automation Token を新しいトークンへ差し替えます。別アカウントのトークンに変更した場合、稼働中のトンネル設定に影響する場合があります。',
-          'Replace the existing Proxlane Automation Token? Switching accounts may affect currently active tunnels and reserved endpoints.'
+        lang,
+        '現在登録されている Proxlane Automation Token を新しいトークンへ差し替えます。別アカウントのトークンに変更した場合、稼働中のトンネル設定に影響する場合があります。',
+        'Replace the existing Proxlane Automation Token? Switching accounts may affect currently active tunnels and reserved endpoints.'
         ),
         confirmLabel: tr(lang, '上書き更新する', 'Replace Token'),
         color: 'yellow',
@@ -697,200 +510,198 @@ export function ProxlaneSettingsModal({
   };
 
   return (
-    <Modal
-      opened
-      onClose={onClose}
-      title={tr(lang, 'Proxlane 設定・予約エンドポイント管理', 'Proxlane Settings & Reserved Endpoints')}
-      size="xl"
-    >
-      <Stack gap="md">
-        <Anchor href={navigationHref({ page: 'publishing', tab: 'games' })} onClick={onClose} size="sm">
-          {tr(lang, 'パネル・API・ゲームサーバーの公開設定へ', 'Open panel, API and game server publishing settings')}
-        </Anchor>
-        {/* 1. Automation Token */}
-        <Paper p="sm">
-          <Group justify="space-between" mb="xs" wrap="wrap">
-            <Group gap="xs">
-              <Text size="xs" fw={600} tt="uppercase">
-                {tr(lang, 'Automation Token 認証情報', 'AGENT TOKEN CREDENTIAL')}
-              </Text>
-              {proxlane?.configured ? (
-                <Badge color="teal" variant="outline" className="mono-num">
-                  {tr(lang, '連携済み', 'LINKED')} ({proxlane.token_masked})
-                </Badge>
-              ) : (
-                <Badge color="gray" variant="outline">
-                  {tr(lang, '未設定', 'UNCONFIGURED')}
-                </Badge>
-              )}
-            </Group>
-
-            {proxlane?.configured && (
-              <Button
-                size="compact-xs"
-                color="red"
-                variant="outline"
-                onClick={() =>
-                  askConfirm({
-                    title: tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane Account?'),
-                    message: tr(
-                      lang,
-                      '登録済みの Automation Token を削除し、稼働中の Proxlane トンネルを停止します。',
-                      'Remove the registered Automation Token and stop active Proxlane tunnels?'
-                    ),
-                    confirmLabel: tr(lang, '連携を解除する', 'Unlink Token'),
-                    color: 'red',
-                    onConfirm: async () => {
-                      await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
-                      onRefresh();
-                      notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
-                    },
-                  })
-                }
-              >
-                {tr(lang, '連携解除', 'Unlink')}
-              </Button>
+    <Stack gap="md">
+      {/* 1. Automation Token */}
+      <Paper p="sm">
+        <Group justify="space-between" mb="xs" wrap="wrap">
+          <Group gap="xs">
+            <Text size="xs" fw={600} tt="uppercase">
+              {tr(lang, 'Automation Token 認証情報', 'AGENT TOKEN CREDENTIAL')}
+            </Text>
+            {proxlane?.configured ? (
+              <Badge color="teal" variant="outline" className="mono-num">
+                {tr(lang, '連携済み', 'LINKED')} ({proxlane.token_masked})
+              </Badge>
+            ) : (
+              <Badge color="gray" variant="outline">
+                {tr(lang, '未設定', 'UNCONFIGURED')}
+              </Badge>
             )}
           </Group>
 
-          <form onSubmit={saveToken}>
-            <Group gap="xs">
-              <PasswordInput
-                style={{ flex: 1 }}
-                placeholder={
-                  proxlane?.configured
-                    ? tr(lang, '新しい PROXLANE_AGENT_TOKEN で上書き', 'Replace PROXLANE_AGENT_TOKEN')
-                    : 'PROXLANE_AGENT_TOKEN'
-                }
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.currentTarget.value)}
-                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-              />
-              <Button type="submit" loading={saving}>
-                {tr(lang, 'トークン保存', 'Save Token')}
-              </Button>
-            </Group>
-          </form>
-
-          {proxlane?.mock_mode && (
-            <Group gap={6} mt="xs">
-              <Text size="xs" c="dimmed">
-                {tr(lang, 'モックプリセット:', 'Mock Presets:')}
-              </Text>
-              {[
-                { label: 'FREE (1 slot)', tok: 'pxl_free_demo_0001' },
-                { label: 'PLUS (3 slots)', tok: 'pxl_plus_demo_0002' },
-                { label: 'PRO (10 slots)', tok: 'pxl_pro_demo_0003' },
-              ].map((p) => (
-                <Button
-                  key={p.label}
-                  size="compact-xs"
-                  variant="default"
-                  onClick={() => setTokenInput(p.tok)}
-                >
-                  {p.label}
-                </Button>
-              ))}
-            </Group>
+          {proxlane?.configured && (
+            <Button
+              size="compact-xs"
+              color="red"
+              variant="outline"
+              onClick={() =>
+                askConfirm({
+                  title: tr(lang, 'Proxlane 連携を解除しますか？', 'Unlink Proxlane Account?'),
+                  message: tr(
+                    lang,
+                    '登録済みの Automation Token を削除し、稼働中の Proxlane トンネルを停止します。',
+                    'Remove the registered Automation Token and stop active Proxlane tunnels?'
+                  ),
+                  confirmLabel: tr(lang, '連携を解除する', 'Unlink Token'),
+                  color: 'red',
+                  onConfirm: async () => {
+                    await apiFetch('/api/v1/admin/proxlane/token', { method: 'DELETE' });
+                    onRefresh();
+                    notify(tr(lang, '連携を解除しました', 'Unlinked Proxlane token'));
+                  },
+                })
+              }
+            >
+              {tr(lang, '連携解除', 'Unlink')}
+            </Button>
           )}
-        </Paper>
+        </Group>
 
-        {/* 3. Reserved Endpoints (Unique non-duplicated config) */}
-        {proxlane?.configured && (
-          <Paper p="sm">
-            <Group justify="space-between" mb="xs" wrap="wrap" gap="xs">
-              <Box>
-                <Text fw={600} size="sm">
+        <form onSubmit={saveToken}>
+          <Group gap="xs">
+            <PasswordInput
+              style={{ flex: 1 }}
+              placeholder={
+                proxlane?.configured
+                  ? tr(lang, '新しい PROXLANE_AGENT_TOKEN で上書き', 'Replace PROXLANE_AGENT_TOKEN')
+                  : 'PROXLANE_AGENT_TOKEN'
+              }
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.currentTarget.value)}
+              styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+            />
+            <Button type="submit" loading={saving}>
+              {tr(lang, 'トークン保存', 'Save Token')}
+            </Button>
+          </Group>
+        </form>
+
+        {proxlane?.mock_mode && (
+          <Group gap={6} mt="xs">
+            <Text size="xs" c="dimmed">
+              {tr(lang, 'モックプリセット:', 'Mock Presets:')}
+            </Text>
+            {[
+              { label: 'FREE (1 slot)', tok: 'pxl_free_demo_0001' },
+              { label: 'PLUS (3 slots)', tok: 'pxl_plus_demo_0002' },
+              { label: 'PRO (10 slots)', tok: 'pxl_pro_demo_0003' },
+            ].map((p) => (
+              <Button
+                key={p.label}
+                size="compact-xs"
+                variant="default"
+                onClick={() => setTokenInput(p.tok)}
+              >
+                {p.label}
+              </Button>
+            ))}
+          </Group>
+        )}
+      </Paper>
+
+      {/* 3. Reserved Endpoints (Unique non-duplicated config) */}
+      {proxlane?.configured && (
+        <Paper p="sm">
+          <Group justify="space-between" mb="xs" wrap="wrap" gap="xs">
+            <Box>
+              <Text fw={600} size="sm">
+                {tr(
+                  lang,
+                  '予約固定エンドポイント一覧 (HTTP / TCP / UDP)',
+                  'Reserved Endpoints (HTTP / TCP / UDP)'
+                )}
+              </Text>
+              {!proxlane.mock_mode && (
+                <Text size="xs" c="dimmed">
                   {tr(
                     lang,
-                    '予約固定エンドポイント一覧 (HTTP / TCP / UDP)',
-                    'Reserved Endpoints (HTTP / TCP / UDP)'
+                    '固定ポートの予約・解除は Proxlane 側で行い、「同期」でパネルに反映します。',
+                    'Manage reserved ports on Proxlane, then click Sync to update.'
                   )}
                 </Text>
-                {!proxlane.mock_mode && (
-                  <Text size="xs" c="dimmed">
-                    {tr(
-                      lang,
-                      '固定ポートの予約・解除は Proxlane 側で行い、「同期」でパネルに反映します。',
-                      'Manage reserved ports on Proxlane, then click Sync to update.'
-                    )}
-                  </Text>
-                )}
-              </Box>
+              )}
+            </Box>
 
-              {proxlane.mock_mode ? (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
+            {proxlane.mock_mode ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await apiFetch('/api/v1/admin/proxlane/endpoints', {
+                      method: 'POST',
+                      body: JSON.stringify({ protocol: resProto, subdomain: resSub }),
+                    });
+                    setResSub('');
+                    onRefresh();
+                    notify(tr(lang, '固定枠を予約しました (Mock)', 'Reserved mock endpoint'));
+                  } catch (ex: any) {
+                    notify(ex.message, true);
+                  }
+                }}
+              >
+                <Group gap={6}>
+                  <Select
+                    w={90}
+                    size="xs"
+                    value={resProto}
+                    onChange={(v) => v && setResProto(v as 'http' | 'tcp' | 'udp')}
+                    data={[
+                      { value: 'http', label: 'HTTP' },
+                      { value: 'tcp', label: 'TCP' },
+                      { value: 'udp', label: 'UDP' },
+                    ]}
+                  />
+                  <TextInput
+                    size="xs"
+                    placeholder="subdomain"
+                    disabled={resProto === 'udp'}
+                    value={resProto === 'udp' ? '' : resSub}
+                    onChange={(e) => setResSub(e.currentTarget.value)}
+                    styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+                  />
+                  <Button size="xs" type="submit" leftSection={<Plus size={12} />}>
+                    {tr(lang, 'Mock 予約', 'Reserve')}
+                  </Button>
+                </Group>
+              </form>
+            ) : (
+              <Group gap={6}>
+                <Button
+                  size="xs"
+                  component="a"
+                  href="https://proxlane.com/app/endpoints"
+                  target="_blank"
+                  rel="noreferrer"
+                  variant="default"
+                  leftSection={<Globe size={13} />}
+                >
+                  {tr(lang, 'Proxlane で固定枠を管理', 'Open Proxlane Endpoints')}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="default"
+                  loading={syncing}
+                  leftSection={<RefreshCw size={13} />}
+                  onClick={async () => {
+                    setSyncing(true);
                     try {
-                      await apiFetch('/api/v1/admin/proxlane/endpoints', {
-                        method: 'POST',
-                        body: JSON.stringify({ protocol: resProto, subdomain: resSub }),
-                      });
-                      setResSub('');
-                      onRefresh();
-                      notify(tr(lang, '固定枠を予約しました (Mock)', 'Reserved mock endpoint'));
-                    } catch (ex: any) {
-                      notify(ex.message, true);
+                      await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
+                      await onRefresh();
+                      notify(tr(lang, '予約エンドポイントを同期しました', 'Synchronized endpoints'));
+                    } catch (error) {
+                      notify(error instanceof Error ? error.message : tr(lang, '同期できませんでした', 'Could not synchronize endpoints'), true);
+                    } finally {
+                      setSyncing(false);
                     }
                   }}
                 >
-                  <Group gap={6}>
-                    <Select
-                      w={90}
-                      size="xs"
-                      value={resProto}
-                      onChange={(v) => v && setResProto(v as 'http' | 'tcp' | 'udp')}
-                      data={[
-                        { value: 'http', label: 'HTTP' },
-                        { value: 'tcp', label: 'TCP' },
-                        { value: 'udp', label: 'UDP' },
-                      ]}
-                    />
-                    <TextInput
-                      size="xs"
-                      placeholder="subdomain"
-                      disabled={resProto === 'udp'}
-                      value={resProto === 'udp' ? '' : resSub}
-                      onChange={(e) => setResSub(e.currentTarget.value)}
-                      styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-                    />
-                    <Button size="xs" type="submit" leftSection={<Plus size={12} />}>
-                      {tr(lang, 'Mock 予約', 'Reserve')}
-                    </Button>
-                  </Group>
-                </form>
-              ) : (
-                <Group gap={6}>
-                  <Button
-                    size="xs"
-                    component="a"
-                    href="https://proxlane.com/app/endpoints"
-                    target="_blank"
-                    rel="noreferrer"
-                    variant="default"
-                    leftSection={<Globe size={13} />}
-                  >
-                    {tr(lang, 'Proxlane で固定枠を管理', 'Open Proxlane Endpoints')}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    leftSection={<RefreshCw size={13} />}
-                    onClick={async () => {
-                      await apiFetch('/api/v1/admin/proxlane/sync', { method: 'POST' });
-                      onRefresh();
-                      notify(
-                        tr(lang, '予約エンドポイントを同期しました', 'Synchronized endpoints')
-                      );
-                    }}
-                  >
-                    {tr(lang, '同期', 'Sync')}
-                  </Button>
-                </Group>
-              )}
-            </Group>
+                  {tr(lang, '同期', 'Sync')}
+                </Button>
+              </Group>
+            )}
+          </Group>
 
+          <Table.ScrollContainer minWidth={540} type="native">
             <Table>
               <Table.Thead>
                 <Table.Tr>
@@ -981,18 +792,12 @@ export function ProxlaneSettingsModal({
                 )}
               </Table.Tbody>
             </Table>
-          </Paper>
-        )}
+          </Table.ScrollContainer>
+        </Paper>
+      )}
 
-        <Divider />
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            {tr(lang, '閉じる', 'Close')}
-          </Button>
-        </Group>
-      </Stack>
       {confirmModal}
-    </Modal>
+    </Stack>
   );
 }
 
@@ -1226,12 +1031,12 @@ export function CreateServerModal({
                 />
                 {tunnelEnabled && (
                   <Text size="xs" c="dimmed">
-                    {tr(lang, '外部から接続できるアドレスを作ります。接続先は作成後に「公開設定」で確認できます。', 'A public address will be created. Find it under Publishing after creating the server.')}
+                    {tr(lang, '作成後にサーバーの「設定 → 接続・公開」で、公開アドレスを確認できます。', 'Find the public address under the server’s Settings → Connections after creation.')}
                   </Text>
                 )}
                 {!tunnelEnabled && <Text size="xs" c="dimmed">
                   {canPublish
-                    ? tr(lang, '作成後に「公開設定」から外部公開できます。', 'You can publish later under Publishing.')
+                    ? tr(lang, '作成後にサーバーの「設定 → 接続・公開」から公開できます。', 'You can publish later under the server’s Settings → Connections.')
                     : proxlane?.configured
                       ? tr(lang, '現在の Proxlane プランでは UDP を公開できません。', 'The current Proxlane plan does not support UDP publishing.')
                       : tr(lang, '外部公開には Proxlane の連携が必要です。', 'Link a Proxlane account to publish externally.')}

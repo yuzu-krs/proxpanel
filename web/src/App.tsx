@@ -18,13 +18,12 @@ import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
   FileCode,
-  Globe,
-  KeyRound,
+  Bell,
   LogOut,
   Moon,
-  Power,
   ScrollText,
   Server as ServerIcon,
+  Settings,
   Sun,
   UserCircle,
 } from 'lucide-react';
@@ -32,13 +31,13 @@ import { apiFetch } from './api';
 import { ProxlaneOverview, Server, User } from './types';
 import { dict, Lang, tr } from './i18n';
 import {
-  integrationTabLabel,
   mainNavigation,
   MainPage,
   Navigation,
   navigationHref,
-  publishingTabLabel,
+  panelSettingsLabel,
   readNavigation,
+  serverSettingsLabel,
   serverTabLabels,
 } from './navigation';
 import { LoginView, SetupWizardView } from './components/AuthViews';
@@ -46,18 +45,16 @@ import { AccountSettingsView } from './components/AccountSettingsView';
 import {
   CreateServerModal,
   DashboardView,
-  ProxlaneSettingsModal,
 } from './components/DashboardAndWizard';
 import { ServerDetailView } from './components/ServerDetailView';
-import { StartupAdminView } from './components/StartupAdminView';
 import {
   AuditLogsAdminView,
-  IntegrationsAdminView,
+  NotificationsAdminView,
   TemplatesAdminView,
   UsersAdminView,
 } from './components/AdminViews';
 import { useConfirmDialog } from './components/ConfirmModal';
-import { PublishingView } from './components/PublishingView';
+import { PanelSettingsView } from './components/PanelSettingsView';
 
 export function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
@@ -80,7 +77,6 @@ export function App() {
 
   const [navigation, setNavigation] = useState(readNavigation);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showProxlaneModal, setShowProxlaneModal] = useState(false);
   const [accountSettingsOpened, { open: openAccountSettings, close: closeAccountSettings }] = useDisclosure();
 
   const [proxlane, setProxlane] = useState<ProxlaneOverview | null>(null);
@@ -91,9 +87,8 @@ export function App() {
   const isAdmin = user?.global_role === 'admin';
   const navItems = [
     { id: 'dashboard', label: t.dashboard, icon: ServerIcon },
-    { id: 'publishing', label: t.publishing, icon: Globe, adminOnly: true },
-    { id: 'startup', label: t.startup, icon: Power, adminOnly: true },
-    { id: 'integrations', label: t.integrations, icon: KeyRound, adminOnly: true },
+    { id: 'panel-settings', label: t.panelSettings, icon: Settings, adminOnly: true },
+    { id: 'notifications', label: t.notifications, icon: Bell, adminOnly: true },
     { id: 'templates', label: t.templates, icon: FileCode, adminOnly: true },
     { id: 'audit', label: t.auditLogs, icon: ScrollText, adminOnly: true },
     { id: 'account', label: t.account, icon: UserCircle },
@@ -103,12 +98,12 @@ export function App() {
   let pageTitle: string | undefined = page === 'dashboard' ? t.dashboard : activeNav?.label;
   if (navigation.page === 'server-detail') {
     const name = servers.find((server) => server.id === navigation.serverId)?.name;
-    const tabLabel = t[serverTabLabels[navigation.tab]];
+    const tabLabel = navigation.tab === 'settings'
+      ? serverSettingsLabel(navigation.settingsSection ?? 'general', lang)
+      : t[serverTabLabels[navigation.tab]];
     pageTitle = name ? `${tabLabel} · ${name}` : tabLabel;
-  } else if (page === 'integrations' && navigation.page === 'integrations') {
-    pageTitle = `${integrationTabLabel(navigation.tab, lang)} · ${t.integrations}`;
-  } else if (page === 'publishing' && navigation.page === 'publishing') {
-    pageTitle = `${publishingTabLabel(navigation.tab, lang)} · ${t.publishing}`;
+  } else if (page === 'panel-settings' && navigation.page === 'panel-settings') {
+    pageTitle = `${panelSettingsLabel(navigation.tab, lang)} · ${t.panelSettings}`;
   } else if (page === 'account') {
     pageTitle = !isAdmin || accountSettingsOpened ? `${t.accountSettings} · ${t.account}` : t.account;
   }
@@ -128,12 +123,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (page !== 'account') {
-      closeAccountSettings();
-    } else if (readNavigation().page === 'account' && window.location.hash !== '#/account') {
-      window.history.replaceState(null, '', navigationHref(mainNavigation('account')));
+    if (page !== 'account') closeAccountSettings();
+  }, [page, closeAccountSettings]);
+
+  useEffect(() => {
+    const canonical = navigationHref(readNavigation());
+    if (window.location.hash && window.location.hash !== canonical) {
+      window.history.replaceState(null, '', canonical);
     }
-  }, [navigation, page, closeAccountSettings]);
+  }, [navigation]);
 
   const navigate = (next: Navigation) => {
     window.location.hash = navigationHref(next);
@@ -379,9 +377,6 @@ export function App() {
               servers={servers}
               onSelectServer={(serverId) => navigate({ page: 'server-detail', serverId, tab: 'console' })}
               onOpenCreate={() => setShowCreateModal(true)}
-              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
-              onRefresh={refreshData}
-              notify={notify}
             />
           )}
 
@@ -392,7 +387,9 @@ export function App() {
               serverId={navigation.serverId}
               key={navigation.serverId}
               tab={navigation.tab}
-              onTabChange={(tab) => navigate({ ...navigation, tab })}
+              onTabChange={(tab) => navigate({ ...navigation, tab, settingsSection: undefined })}
+              settingsSection={navigation.settingsSection ?? 'general'}
+              onSettingsSectionChange={(settingsSection) => navigate({ ...navigation, tab: 'settings', settingsSection })}
               proxlane={proxlane}
               runtimeName={runtimeName}
               onBack={() => navigate(mainNavigation('dashboard'))}
@@ -406,44 +403,18 @@ export function App() {
             />
           )}
 
-          {page === 'publishing' && navigation.page === 'publishing' && isAdmin && (
-            <PublishingView
+          {navigation.page === 'panel-settings' && isAdmin && (
+            <PanelSettingsView
               lang={lang}
               tab={navigation.tab}
-              onTabChange={(tab) => navigate({ page: 'publishing', tab })}
-              runtimeName={runtimeName}
+              onTabChange={(tab) => navigate({ page: 'panel-settings', tab })}
               proxlane={proxlane}
-              servers={servers}
-              onOpenProxlaneSettings={() => setShowProxlaneModal(true)}
               onRefresh={refreshData}
               notify={notify}
             />
           )}
 
-          {page === 'startup' && isAdmin && (
-            <StartupAdminView
-              lang={lang}
-              servers={servers}
-              notify={notify}
-              onServerSaved={(updated) =>
-                setServers((current) =>
-                  current.map((server) =>
-                    server.id === updated.id ? { ...server, auto_start: updated.auto_start } : server
-                  )
-                )
-              }
-            />
-          )}
-
-          {navigation.page === 'integrations' && isAdmin && (
-            <IntegrationsAdminView
-              lang={lang}
-              proxlane={proxlane}
-              tab={navigation.tab}
-              onTabChange={(tab) => navigate({ ...navigation, tab })}
-              notify={notify}
-            />
-          )}
+          {page === 'notifications' && isAdmin && <NotificationsAdminView lang={lang} notify={notify} />}
 
           {page === 'templates' && isAdmin && <TemplatesAdminView lang={lang} notify={notify} />}
 
@@ -480,16 +451,6 @@ export function App() {
             navigate({ page: 'server-detail', serverId: srv.id, tab: 'console' });
             notify(tr(lang, 'プロビジョニングを開始しました', 'Server provisioning started'));
           }}
-        />
-      )}
-
-      {showProxlaneModal && isAdmin && (
-        <ProxlaneSettingsModal
-          lang={lang}
-          proxlane={proxlane}
-          onClose={() => setShowProxlaneModal(false)}
-          onRefresh={refreshData}
-          notify={notify}
         />
       )}
 

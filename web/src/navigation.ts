@@ -1,6 +1,6 @@
 import { Lang, tr } from './i18n';
 
-const mainPages = ['dashboard', 'publishing', 'startup', 'integrations', 'templates', 'audit', 'account'] as const;
+const mainPages = ['dashboard', 'panel-settings', 'notifications', 'templates', 'audit', 'account'] as const;
 export type MainPage = (typeof mainPages)[number];
 
 export const serverTabLabels = {
@@ -8,59 +8,68 @@ export const serverTabLabels = {
   files: 'files',
   backups: 'backups',
   schedules: 'schedules',
-  publishing: 'publishing',
   members: 'subusers',
   settings: 'settings',
 } as const;
 export type ServerTab = keyof typeof serverTabLabels;
 
-export type IntegrationTab = 'api' | 'notifications';
+export const serverSettingsSections = ['general', 'startup', 'network'] as const;
+export type ServerSettingsSection = (typeof serverSettingsSections)[number];
 
-export const publishingTabs = ['games', 'panel', 'api'] as const;
-export type PublishingTab = (typeof publishingTabs)[number];
-
-export function publishingTabLabel(tab: PublishingTab, lang: Lang) {
+export function serverSettingsLabel(section: ServerSettingsSection, lang: Lang) {
   return {
-    games: tr(lang, 'ゲームサーバー', 'Game servers'),
-    panel: tr(lang, '管理パネル', 'Management panel'),
+    general: tr(lang, '基本設定', 'General'),
+    startup: tr(lang, '起動・復旧', 'Startup & recovery'),
+    network: tr(lang, '接続・公開', 'Connections'),
+  }[section];
+}
+
+export const panelSettingsTabs = ['startup', 'publishing', 'api', 'proxlane'] as const;
+export type PanelSettingsTab = (typeof panelSettingsTabs)[number];
+
+export function panelSettingsLabel(tab: PanelSettingsTab, lang: Lang) {
+  return {
+    startup: tr(lang, '自動起動', 'Auto-start'),
+    publishing: tr(lang, '管理パネルの公開', 'Panel access'),
     api: tr(lang, '外部API', 'External API'),
+    proxlane: tr(lang, 'Proxlane 連携', 'Proxlane'),
   }[tab];
 }
 
-export function integrationTabLabel(tab: IntegrationTab, lang: Lang) {
-  return tab === 'api'
-    ? tr(lang, 'API キー・トークン管理', 'API Keys & Tokens')
-    : tr(lang, 'Discord・Webhook 通知', 'Discord & Webhooks');
-}
-
 export type Navigation =
-  | { page: Exclude<MainPage, 'integrations' | 'publishing'> }
-  | { page: 'integrations'; tab: IntegrationTab }
-  | { page: 'publishing'; tab: PublishingTab }
-  | { page: 'server-detail'; serverId: string; tab: ServerTab };
+  | { page: Exclude<MainPage, 'panel-settings'> }
+  | { page: 'panel-settings'; tab: PanelSettingsTab }
+  | { page: 'server-detail'; serverId: string; tab: ServerTab; settingsSection?: ServerSettingsSection };
 
 export function mainNavigation(page: MainPage): Navigation {
-  if (page === 'integrations') return { page, tab: 'api' };
-  if (page === 'publishing') return { page, tab: 'games' };
+  if (page === 'panel-settings') return { page, tab: 'startup' };
   return { page };
 }
 
 export function readNavigation(): Navigation {
-  const [page, entity, tab] = window.location.hash.startsWith('#/')
+  const [page, entity, tab, section] = window.location.hash.startsWith('#/')
     ? window.location.hash.slice(2).split('/')
     : [];
   if (page === 'servers' && entity && /^[\w-]+$/.test(entity)) {
+    if (tab === 'publishing') return { page: 'server-detail', serverId: entity, tab: 'settings', settingsSection: 'network' };
     return {
       page: 'server-detail',
       serverId: entity,
       tab: Object.hasOwn(serverTabLabels, tab) ? tab as ServerTab : 'console',
+      settingsSection: tab === 'settings' ? serverSettingsSections.find((candidate) => candidate === section) : undefined,
     };
   }
+  if (page === 'panel-settings') {
+    return { page, tab: panelSettingsTabs.find((candidate) => candidate === entity) ?? 'startup' };
+  }
+  if (page === 'startup') return { page: 'panel-settings', tab: 'startup' };
   if (page === 'integrations') {
-    return { page, tab: entity === 'notifications' ? 'notifications' : 'api' };
+    return entity === 'notifications' ? { page: 'notifications' } : { page: 'panel-settings', tab: 'api' };
   }
   if (page === 'publishing') {
-    return { page, tab: publishingTabs.find((candidate) => candidate === entity) ?? 'games' };
+    if (entity === 'panel') return { page: 'panel-settings', tab: 'publishing' };
+    if (entity === 'api') return { page: 'panel-settings', tab: 'api' };
+    return { page: 'dashboard' };
   }
   if (page === 'users') return { page: 'account' };
   return mainNavigation(mainPages.find((candidate) => candidate === page) ?? 'dashboard');
@@ -70,13 +79,14 @@ export function navigationHref(navigation: Navigation) {
   switch (navigation.page) {
     case 'dashboard':
       return '#/servers';
-    case 'server-detail':
-      return `#/servers/${encodeURIComponent(navigation.serverId)}/${navigation.tab}`;
-    case 'integrations':
-      return `#/integrations/${navigation.tab}`;
-    case 'publishing':
-      return `#/publishing/${navigation.tab}`;
+    case 'server-detail': {
+      const section = navigation.tab === 'settings' && navigation.settingsSection;
+      const suffix = section && section !== 'general' ? '/' + section : '';
+      return '#/servers/' + encodeURIComponent(navigation.serverId) + '/' + navigation.tab + suffix;
+    }
+    case 'panel-settings':
+      return '#/panel-settings/' + navigation.tab;
     default:
-      return `#/${navigation.page}`;
+      return '#/' + navigation.page;
   }
 }

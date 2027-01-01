@@ -7,7 +7,6 @@ import {
   Box,
   Button,
   Code,
-  Divider,
   FileButton,
   Grid,
   Group,
@@ -33,7 +32,6 @@ import {
   FilePlus,
   FolderOpen,
   FolderPlus,
-  Globe,
   Lock,
   Play,
   Plus,
@@ -60,12 +58,12 @@ import {
   User,
 } from '../types';
 import { dict, formatBytes, formatDateTime, Lang, tr } from '../i18n';
-import { ServerTab, serverTabLabels } from '../navigation';
+import { ServerSettingsSection, ServerTab, serverSettingsLabel, serverSettingsSections, serverTabLabels } from '../navigation';
 import { describeScheduleTiming, formatScheduleDate, scheduleZoneLabel, ScheduleZone } from '../scheduleTiming';
 import { StatusIndicator } from './DashboardAndWizard';
 import { useConfirmDialog } from './ConfirmModal';
 import { ScheduleForm } from './ScheduleForm';
-import { gamePublicationPort, PublicationAddress, ServerPublishingView } from './PublishingView';
+import { ServerPublishingView } from './PublishingView';
 
 export function ServerDetailView({
   lang,
@@ -73,6 +71,8 @@ export function ServerDetailView({
   serverId,
   tab,
   onTabChange,
+  settingsSection,
+  onSettingsSectionChange,
   proxlane,
   runtimeName,
   onBack,
@@ -85,6 +85,8 @@ export function ServerDetailView({
   serverId: string;
   tab: ServerTab;
   onTabChange: (tab: ServerTab) => void;
+  settingsSection: ServerSettingsSection;
+  onSettingsSectionChange: (section: ServerSettingsSection) => void;
   proxlane: ProxlaneOverview | null;
   runtimeName: string;
   onBack: () => void;
@@ -122,10 +124,9 @@ export function ServerDetailView({
   // Keep local edits separate from live server updates, and PATCH only changed fields.
   const [settings, setSettings] = useState<{
     name?: string;
-    auto_start?: boolean;
-    auto_restart_on_crash?: boolean;
     variables?: Record<string, string>;
   }>({});
+  const [startupSettings, setStartupSettings] = useState<Partial<Pick<Server, 'auto_start' | 'auto_restart_on_crash'>>>({});
   const [savingSettings, setSavingSettings] = useState(false);
 
   const loadServer = async () => {
@@ -248,7 +249,32 @@ export function ServerDetailView({
     );
   }
 
-  const publishedPort = gamePublicationPort(srv.ports);
+  const ownsServer = user.global_role === 'admin' || srv.owner_id === user.id;
+  const canManageSettings = ownsServer || srv.permissions?.includes('settings.manage');
+  const canManagePower = ownsServer || srv.permissions?.includes('power.manage');
+
+  const applyServerUpdate = (updated: Server) => {
+    setSrv((current) => ({ ...updated, permissions: updated.permissions ?? current?.permissions }));
+    onGlobalRefresh();
+  };
+
+  const saveSettings = async (section: 'general' | 'startup') => {
+    setSavingSettings(true);
+    try {
+      const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(section === 'startup' ? startupSettings : settings),
+      });
+      applyServerUpdate(updated);
+      if (section === 'startup') setStartupSettings({});
+      else setSettings({});
+      notify(tr(lang, '設定を保存しました', 'Settings saved'));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : tr(lang, '設定を保存できませんでした', 'Could not save settings'), true);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const execPower = async (action: string) => {
     try {
@@ -368,12 +394,12 @@ export function ServerDetailView({
       <Paper p="sm">
         <Group justify="space-between" wrap="wrap" gap="sm">
           <Group gap="sm">
-            <ActionIcon size="md" onClick={onBack}>
+            <ActionIcon size="md" onClick={onBack} aria-label={tr(lang, 'サーバー一覧に戻る', 'Back to servers')}>
               <ArrowLeft size={15} />
             </ActionIcon>
             <Box>
               <Group gap="xs">
-                <Text fw={700} size="md">
+                <Text component="h1" fw={700} size="md" m={0} style={{ overflowWrap: 'anywhere' }}>
                   {srv.name}
                 </Text>
                 <StatusIndicator status={srv.status} suspended={srv.is_suspended} lang={lang} />
@@ -384,7 +410,7 @@ export function ServerDetailView({
             </Box>
           </Group>
 
-          <Group gap={6}>
+          {canManagePower && <Group gap={6}>
             <Button
               color="teal"
               leftSection={<Play size={13} />}
@@ -419,21 +445,8 @@ export function ServerDetailView({
             >
               {t.kill}
             </Button>
-          </Group>
+          </Group>}
         </Group>
-
-        {tab !== 'publishing' && (
-          <>
-            <Divider my="sm" />
-            <Group justify="space-between" gap="xs">
-              <PublicationAddress lang={lang} enabled={publishedPort?.tunnel_enabled ?? false}
-                address={publishedPort?.public_address} status={publishedPort?.tunnel_status} />
-              <Button size="compact-xs" variant="default" leftSection={<Globe size={13} />} onClick={() => onTabChange('publishing')}>
-                {t.publishing}
-              </Button>
-            </Group>
-          </>
-        )}
       </Paper>
 
       {/* Sub-navigation Tabs */}
@@ -453,9 +466,6 @@ export function ServerDetailView({
           </Tabs.Tab>
           <Tabs.Tab value="members" leftSection={<Users size={14} />}>
             {t[serverTabLabels.members]}
-          </Tabs.Tab>
-          <Tabs.Tab value="publishing" leftSection={<Globe size={14} />}>
-            {t[serverTabLabels.publishing]}
           </Tabs.Tab>
           <Tabs.Tab value="settings" leftSection={<Sliders size={14} />}>
             {t[serverTabLabels.settings]}
@@ -1416,250 +1426,241 @@ export function ServerDetailView({
           </Stack>
         </Tabs.Panel>
 
-        <Tabs.Panel value="publishing" pt="md">
-          <ServerPublishingView
-            lang={lang}
-            user={user}
-            server={srv}
-            proxlane={proxlane}
-            runtimeName={runtimeName}
-            notify={notify}
-            onSaved={(updated) => {
-              setSrv(updated);
-              onGlobalRefresh();
-            }}
-          />
-        </Tabs.Panel>
-
         <Tabs.Panel value="settings" pt="md">
-          <Stack gap="md">
-            {/* 2. Startup Parameters & Auto-Recovery */}
-            <Paper p="md">
-              <Text fw={600} size="sm" mb="sm">
-                {tr(lang, '起動パラメータ・自動復旧設定', 'Startup Parameters & Auto-Recovery')}
-              </Text>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mb="sm">
-                <TextInput
-                  label={tr(lang, 'サーバー名', 'Server Name')}
-                  value={settings.name ?? srv.name}
-                  disabled={savingSettings}
-                  onChange={(e) => setSettings({ ...settings, name: e.currentTarget.value })}
-                />
-                <Group gap="lg" align="flex-end" pb={4}>
-                  <Switch
-                    size="xs"
-                    label={t.autoStartServer}
-                    checked={settings.auto_start ?? srv.auto_start}
-                    disabled={savingSettings}
-                    onChange={(e) => setSettings({ ...settings, auto_start: e.currentTarget.checked })}
-                  />
-                  <Switch
-                    size="xs"
-                    label={tr(lang, 'クラッシュ時に自動再起動', 'Auto-restart on crash')}
-                    checked={settings.auto_restart_on_crash ?? srv.auto_restart_on_crash}
-                    disabled={savingSettings}
-                    onChange={(e) =>
-                      setSettings({ ...settings, auto_restart_on_crash: e.currentTarget.checked })
-                    }
-                  />
-                </Group>
-              </SimpleGrid>
+          <Tabs variant="pills" value={settingsSection}
+            onChange={(value) => value && onSettingsSectionChange(value as ServerSettingsSection)} keepMounted={false}>
+            <Tabs.List className="settings-tabs server-settings-tabs" aria-label={tr(lang, 'サーバーの設定', 'Server settings')}>
+              {serverSettingsSections.map((section) => (
+                <Tabs.Tab key={section} value={section}>{serverSettingsLabel(section, lang)}</Tabs.Tab>
+              ))}
+            </Tabs.List>
 
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                {Object.entries(srv.env_vars || {}).map(([k, val]) => (
-                  <TextInput
-                    key={k}
-                    label={k}
-                    value={settings.variables?.[k] ?? val}
-                    disabled={savingSettings}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        variables: { ...settings.variables, [k]: e.currentTarget.value },
-                      })
-                    }
-                    styles={{
-                      label: { fontFamily: 'var(--mantine-font-family-monospace)' },
-                      input: { fontFamily: 'var(--mantine-font-family-monospace)' },
-                    }}
-                  />
-                ))}
-              </SimpleGrid>
-
-              <Group justify="flex-end" mt="md">
-                <Button
-                  loading={savingSettings}
-                  disabled={Object.keys(settings).length === 0}
-                  onClick={async () => {
-                    setSavingSettings(true);
-                    try {
-                      const updated = await apiFetch<Server>(`/api/v1/servers/${srv.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify(settings),
-                      });
-                      setSrv(updated);
-                      setSettings({});
-                      onGlobalRefresh();
-                      notify(tr(lang, '設定を保存しました', 'Settings saved'));
-                    } catch (ex: any) {
-                      notify(ex.message, true);
-                    } finally {
-                      setSavingSettings(false);
-                    }
-                  }}
-                >
-                  {tr(lang, '設定を保存', 'Save Settings')}
-                </Button>
-              </Group>
-            </Paper>
-
-            {user.global_role === 'admin' && (
-              <Paper p="md" style={{ borderColor: 'var(--mantine-color-red-8)' }}>
-                <Group justify="space-between" wrap="wrap">
-                  <Box>
-                    <Text fw={600} size="sm" c="red">
-                      {tr(lang, '管理者ライフサイクル操作', 'Administrator Lifecycle Controls')}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {tr(
-                        lang,
-                        '一時停止 (Suspend) 実行時はサーバーと Proxlane トンネルを即時停止し、同時接続枠を解放します。',
-                        'Suspending immediately stops the server and releases its active Proxlane tunnel slot.'
-                      )}
-                    </Text>
-                  </Box>
-                  <Group gap="xs">
-                    {srv.is_suspended ? (
-                      <Button
-                        color="teal"
-                        onClick={() =>
-                          askConfirm({
-                            title: tr(
-                              lang,
-                              'サーバーの一時停止 (Suspend) を解除しますか？',
-                              'Unsuspend Server?'
-                            ),
-                            message: tr(
-                              lang,
-                              `サーバー「${srv.name}」の凍結状態を解除し、再び起動・操作できるようにします。`,
-                              `Unsuspend "${srv.name}" so it can be started and operated again?`
-                            ),
-                            confirmLabel: tr(lang, '解除する', 'Unsuspend'),
-                            color: 'teal',
-                            onConfirm: async () => {
-                              try {
+            <Tabs.Panel value="general" pt="md">
+              <Stack gap="md">
+                <Paper p="md">
+                  <Stack gap="sm">
+                    <TextInput
+                      label={tr(lang, 'サーバー名', 'Server name')}
+                      value={settings.name ?? srv.name}
+                      readOnly={!canManageSettings}
+                      disabled={savingSettings}
+                      onChange={(e) => setSettings({ ...settings, name: e.currentTarget.value })}
+                    />
+                    <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                      {Object.entries(srv.env_vars || {}).map(([k, val]) => (
+                        <TextInput
+                          key={k}
+                          label={k}
+                          value={settings.variables?.[k] ?? val}
+                          readOnly={!canManageSettings}
+                          disabled={savingSettings}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              variables: { ...settings.variables, [k]: e.currentTarget.value },
+                            })
+                          }
+                          styles={{
+                            label: { fontFamily: 'var(--mantine-font-family-monospace)' },
+                            input: { fontFamily: 'var(--mantine-font-family-monospace)' },
+                          }}
+                        />
+                      ))}
+                    </SimpleGrid>
+                    {canManageSettings && (
+                      <Button w="fit-content" loading={savingSettings} disabled={Object.keys(settings).length === 0}
+                        onClick={() => saveSettings('general')}>
+                        {tr(lang, '基本設定を保存', 'Save general settings')}
+                      </Button>
+                    )}
+                  </Stack>
+                </Paper>
+              {user.global_role === 'admin' && (
+                <Paper p="md" style={{ borderColor: 'var(--mantine-color-red-8)' }}>
+                  <Group justify="space-between" wrap="wrap">
+                    <Box>
+                      <Text fw={600} size="sm" c="red">
+                        {tr(lang, '管理者ライフサイクル操作', 'Administrator Lifecycle Controls')}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {tr(
+                          lang,
+                          '一時停止 (Suspend) 実行時はサーバーと Proxlane トンネルを即時停止し、同時接続枠を解放します。',
+                          'Suspending immediately stops the server and releases its active Proxlane tunnel slot.'
+                        )}
+                      </Text>
+                    </Box>
+                    <Group gap="xs">
+                      {srv.is_suspended ? (
+                        <Button
+                          color="teal"
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(
+                                lang,
+                                'サーバーの一時停止 (Suspend) を解除しますか？',
+                                'Unsuspend Server?'
+                              ),
+                              message: tr(
+                                lang,
+                                `サーバー「${srv.name}」の凍結状態を解除し、再び起動・操作できるようにします。`,
+                                `Unsuspend "${srv.name}" so it can be started and operated again?`
+                              ),
+                              confirmLabel: tr(lang, '解除する', 'Unsuspend'),
+                              color: 'teal',
+                              onConfirm: async () => {
+                                try {
+                                  const updated = await apiFetch<Server>(
+                                    `/api/v1/servers/${srv.id}/unsuspend`,
+                                    {
+                                      method: 'POST',
+                                      body: JSON.stringify({ auto_start: false }),
+                                    }
+                                  );
+                                  setSrv(updated);
+                                  onGlobalRefresh();
+                                  notify(tr(lang, '一時停止を解除しました', 'Server unsuspended'));
+                                } catch (ex: any) {
+                                  notify(ex.message, true);
+                                }
+                              },
+                            })
+                          }
+                        >
+                          {tr(lang, '一時停止解除', 'Unsuspend')}
+                        </Button>
+                      ) : (
+                        <Button
+                          color="yellow"
+                          variant="outline"
+                          onClick={() =>
+                            askConfirm({
+                              title: tr(
+                                lang,
+                                'サーバーを一時停止 (Suspend) しますか？',
+                                'Suspend Server?'
+                              ),
+                              message: tr(
+                                lang,
+                                `サーバー「${srv.name}」と公開トンネルを即時停止し、Proxlane の枠を解放します。`,
+                                `Immediately stop "${srv.name}" and release its Proxlane tunnel slot?`
+                              ),
+                              confirmLabel: tr(lang, '一時停止する', 'Suspend'),
+                              color: 'yellow',
+                              onConfirm: async () => {
                                 const updated = await apiFetch<Server>(
-                                  `/api/v1/servers/${srv.id}/unsuspend`,
+                                  `/api/v1/servers/${srv.id}/suspend`,
                                   {
                                     method: 'POST',
-                                    body: JSON.stringify({ auto_start: false }),
+                                    body: JSON.stringify({ reason: 'manual_admin_suspend' }),
                                   }
                                 );
                                 setSrv(updated);
                                 onGlobalRefresh();
-                                notify(tr(lang, '一時停止を解除しました', 'Server unsuspended'));
-                              } catch (ex: any) {
-                                notify(ex.message, true);
-                              }
-                            },
-                          })
-                        }
-                      >
-                        {tr(lang, '一時停止解除', 'Unsuspend')}
-                      </Button>
-                    ) : (
+                                notify(tr(lang, '一時停止しました', 'Server suspended'));
+                              },
+                            })
+                          }
+                        >
+                          {tr(lang, '一時停止 (Suspend)', 'Suspend')}
+                        </Button>
+                      )}
+
                       <Button
-                        color="yellow"
-                        variant="outline"
+                        variant="default"
+                        leftSection={<RefreshCw size={13} />}
                         onClick={() =>
                           askConfirm({
                             title: tr(
                               lang,
-                              'サーバーを一時停止 (Suspend) しますか？',
-                              'Suspend Server?'
+                              'インストーラーを再実行しますか？',
+                              'Reinstall Server?'
                             ),
                             message: tr(
                               lang,
-                              `サーバー「${srv.name}」と公開トンネルを即時停止し、Proxlane の枠を解放します。`,
-                              `Immediately stop "${srv.name}" and release its Proxlane tunnel slot?`
+                              `サーバー「${srv.name}」の本体インストーラーを再実行します。一部のファイルが上書きされる場合があります。`,
+                              `Re-run the installer for "${srv.name}"? Server binaries may be overwritten.`
                             ),
-                            confirmLabel: tr(lang, '一時停止する', 'Suspend'),
+                            confirmLabel: tr(lang, '再インストールする', 'Reinstall'),
                             color: 'yellow',
                             onConfirm: async () => {
-                              const updated = await apiFetch<Server>(
-                                `/api/v1/servers/${srv.id}/suspend`,
-                                {
-                                  method: 'POST',
-                                  body: JSON.stringify({ reason: 'manual_admin_suspend' }),
-                                }
-                              );
-                              setSrv(updated);
-                              onGlobalRefresh();
-                              notify(tr(lang, '一時停止しました', 'Server suspended'));
+                              await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, {
+                                method: 'POST',
+                              });
+                              loadServer();
+                              notify(tr(lang, '再インストールを開始しました', 'Reinstall started'));
                             },
                           })
                         }
                       >
-                        {tr(lang, '一時停止 (Suspend)', 'Suspend')}
+                        {tr(lang, '再インストール', 'Reinstall')}
                       </Button>
-                    )}
 
-                    <Button
-                      variant="default"
-                      leftSection={<RefreshCw size={13} />}
-                      onClick={() =>
-                        askConfirm({
-                          title: tr(
-                            lang,
-                            'インストーラーを再実行しますか？',
-                            'Reinstall Server?'
-                          ),
-                          message: tr(
-                            lang,
-                            `サーバー「${srv.name}」の本体インストーラーを再実行します。一部のファイルが上書きされる場合があります。`,
-                            `Re-run the installer for "${srv.name}"? Server binaries may be overwritten.`
-                          ),
-                          confirmLabel: tr(lang, '再インストールする', 'Reinstall'),
-                          color: 'yellow',
-                          onConfirm: async () => {
-                            await apiFetch(`/api/v1/servers/${srv.id}/reinstall`, {
-                              method: 'POST',
-                            });
-                            loadServer();
-                            notify(tr(lang, '再インストールを開始しました', 'Reinstall started'));
-                          },
-                        })
-                      }
-                    >
-                      {tr(lang, '再インストール', 'Reinstall')}
-                    </Button>
-
-                    <Button
-                      color="red"
-                      onClick={() =>
-                        askConfirm({
-                          title: tr(lang, 'サーバーを完全に削除しますか？', 'Delete Server?'),
-                          message: tr(
-                            lang,
-                            `サーバー「${srv.name}」とワールド・バックアップ等の全データを完全に消去します。この操作は元に戻せません。`,
-                            `Permanently delete server "${srv.name}" and all of its world and backup files? This cannot be undone.`
-                          ),
-                          confirmLabel: tr(lang, '完全に削除する', 'Delete Permanently'),
-                          color: 'red',
-                          onConfirm: async () => {
-                            await apiFetch(`/api/v1/servers/${srv.id}`, { method: 'DELETE' });
-                            onServerDeleted();
-                          },
-                        })
-                      }
-                    >
-                      {tr(lang, 'サーバー削除', 'Delete Server')}
-                    </Button>
+                      <Button
+                        color="red"
+                        onClick={() =>
+                          askConfirm({
+                            title: tr(lang, 'サーバーを完全に削除しますか？', 'Delete Server?'),
+                            message: tr(
+                              lang,
+                              `サーバー「${srv.name}」とワールド・バックアップ等の全データを完全に消去します。この操作は元に戻せません。`,
+                              `Permanently delete server "${srv.name}" and all of its world and backup files? This cannot be undone.`
+                            ),
+                            confirmLabel: tr(lang, '完全に削除する', 'Delete Permanently'),
+                            color: 'red',
+                            onConfirm: async () => {
+                              await apiFetch(`/api/v1/servers/${srv.id}`, { method: 'DELETE' });
+                              onServerDeleted();
+                            },
+                          })
+                        }
+                      >
+                        {tr(lang, 'サーバー削除', 'Delete Server')}
+                      </Button>
+                    </Group>
                   </Group>
-                </Group>
+                </Paper>
+              )}
+              </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="startup" pt="md">
+              <Paper p="md" maw={760}>
+                <Stack gap="md">
+                  <Switch
+                    label={t.autoStartServer}
+                    checked={startupSettings.auto_start ?? srv.auto_start}
+                    disabled={!canManageSettings || savingSettings}
+                    onChange={(e) => setStartupSettings({ ...startupSettings, auto_start: e.currentTarget.checked })}
+                  />
+                  <Switch
+                    label={tr(lang, '異常終了時に自動再起動', 'Auto-restart after a crash')}
+                    checked={startupSettings.auto_restart_on_crash ?? srv.auto_restart_on_crash}
+                    disabled={!canManageSettings || savingSettings}
+                    onChange={(e) => setStartupSettings({ ...startupSettings, auto_restart_on_crash: e.currentTarget.checked })}
+                  />
+                  {canManageSettings && (
+                    <Button w="fit-content" loading={savingSettings} disabled={Object.keys(startupSettings).length === 0}
+                      onClick={() => saveSettings('startup')}>
+                      {tr(lang, '起動設定を保存', 'Save startup settings')}
+                    </Button>
+                  )}
+                </Stack>
               </Paper>
-            )}
-          </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="network" pt="md">
+              <ServerPublishingView
+                lang={lang}
+                user={user}
+                server={srv}
+                proxlane={proxlane}
+                runtimeName={runtimeName}
+                notify={notify}
+                onSaved={applyServerUpdate}
+              />
+            </Tabs.Panel>
+          </Tabs>
         </Tabs.Panel>
       </Tabs>
       {confirmModal}

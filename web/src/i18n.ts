@@ -7,11 +7,10 @@ export function tr(lang: Lang, ja: string, en: string): string {
 export const dict = {
   ja: {
     dashboard: 'サーバー一覧',
-    startup: '起動設定',
-    publishing: '公開設定',
+    panelSettings: 'パネル設定',
     autoStartServer: 'Proxpanel 起動時にこのサーバーを自動起動',
     users: 'ユーザー管理',
-    integrations: 'API・通知連携',
+    notifications: '通知連携',
     templates: 'ゲームテンプレート',
     auditLogs: '操作監査ログ',
     account: 'アカウント',
@@ -41,11 +40,10 @@ export const dict = {
   },
   en: {
     dashboard: 'Servers',
-    startup: 'Startup Settings',
-    publishing: 'Publishing',
+    panelSettings: 'Panel Settings',
     autoStartServer: 'Start this server when Proxpanel starts',
     users: 'User Management',
-    integrations: 'API & Alerts',
+    notifications: 'Notifications',
     templates: 'Game Templates',
     auditLogs: 'Audit Logs',
     account: 'Account',

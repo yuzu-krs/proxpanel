@@ -1,0 +1,77 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-java-mohist
+  name: "Minecraft Java - Mohist (1.20.1)"
+  game_category: minecraft-java
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "Forge MOD と Bukkit / Spigot プラグインを併用できる Minecraft 1.20.1 用サーバー。Java 17 が必要です。"
+  tags: ["minecraft", "java", "mohist", "forge", "plugin"]
+
+runtime:
+  default_image: "eclipse-temurin:17-jre-jammy"
+  workdir: "/data"
+  command: ["java", "-Xms128M", "-Xmx{{SERVER_MEMORY_MB}}M", "-jar", "server.jar", "nogui"]
+  stop:
+    type: stdin
+    command: stop
+    timeout_seconds: 60
+  startup_detection:
+    done_regex: "\\)! For help, type \"help\""
+  backup_hooks:
+    pre_command: "save-off\nsave-all flush"
+    post_command: "save-on"
+
+ports:
+  - key: game
+    name: "Minecraft Java"
+    protocol: tcp
+    container_port: 25565
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: EULA
+    name: "Minecraft EULA 同意"
+    type: boolean
+    default: "false"
+    required: true
+    validation_regex: "^true$"
+    user_viewable: true
+    user_editable: true
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "20"
+    min: 1
+    max: 500
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: eula.txt
+    format: properties
+    create_if_missing: true
+    set:
+      eula: "{{EULA}}"
+  - path: server.properties
+    format: properties
+    create_if_missing: true
+    set:
+      server-port: "25565"
+      max-players: "{{MAX_PLAYERS}}"
+
+install:
+  image: "eclipse-temurin:17-jre-jammy"
+  timeout_seconds: 600
+  script: |
+    set -eu
+    cd /mnt/server
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    url="https://api.mohistmc.com/project/mohist/1.20.1/builds/1060/download"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$url" -o "$tmp"
+    printf '%s  %s\n' '136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f' "$tmp" | sha256sum -c
+    install -m 0644 "$tmp" server.jar

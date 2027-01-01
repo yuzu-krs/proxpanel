@@ -3,6 +3,7 @@ package runtime
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -83,6 +84,10 @@ func (h *HostJavaRuntime) getJSON(ctx context.Context, url string, out any) erro
 }
 
 func (h *HostJavaRuntime) downloadFile(ctx context.Context, url, destPath string, onLine func(string)) error {
+	return h.downloadVerifiedFile(ctx, url, destPath, "", onLine)
+}
+
+func (h *HostJavaRuntime) downloadVerifiedFile(ctx context.Context, url, destPath, expectedSHA256 string, onLine func(string)) error {
 	if onLine != nil {
 		onLine("[Installer] Downloading " + url)
 	}
@@ -100,25 +105,62 @@ func (h *HostJavaRuntime) downloadFile(ctx context.Context, url, destPath string
 		return fmt.Errorf("download failed with HTTP %d", resp.StatusCode)
 	}
 
-	tmpPath := destPath + ".part"
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	f, err := os.CreateTemp(filepath.Dir(destPath), "."+filepath.Base(destPath)+"-*.part")
 	if err != nil {
 		return err
 	}
-	written, copyErr := io.Copy(f, resp.Body)
-	_ = f.Close()
+	tmpPath := f.Name()
+	defer os.Remove(tmpPath)
+	var dest io.Writer = f
+	hash := sha256.New()
+	if expectedSHA256 != "" {
+		dest = io.MultiWriter(f, hash)
+	}
+	written, copyErr := io.Copy(dest, resp.Body)
+	closeErr := f.Close()
 	if copyErr != nil {
-		_ = os.Remove(tmpPath)
 		return copyErr
 	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if expectedSHA256 != "" && fmt.Sprintf("%x", hash.Sum(nil)) != expectedSHA256 {
+		return fmt.Errorf("download SHA-256 mismatch for %s", filepath.Base(destPath))
+	}
 	if err := os.Rename(tmpPath, destPath); err != nil {
-		_ = os.Remove(tmpPath)
 		return err
 	}
 	if onLine != nil {
 		onLine(fmt.Sprintf("[Installer] Saved %s (%.2f MB)", filepath.Base(destPath), float64(written)/(1024*1024)))
 	}
 	return nil
+}
+
+func (h *HostJavaRuntime) serverJava(ctx context.Context, templateSlug string) (string, error) {
+	if templateSlug != "minecraft-java-mohist" {
+		return h.javaBin, nil
+	}
+	javaName := "java"
+	if runtime.GOOS == "windows" {
+		javaName = "java.exe"
+	}
+	var candidates []string
+	if home := os.Getenv("PROXPANEL_JAVA17_HOME"); home != "" {
+		candidates = append(candidates, filepath.Join(home, "bin", javaName))
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "java-17", "bin", javaName))
+	}
+	candidates = append(candidates, h.javaBin)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, candidate := range candidates {
+		version, err := exec.CommandContext(ctx, candidate, "-version").CombinedOutput()
+		if err == nil && strings.Contains(string(version), "version \"17.") {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("Mohist 1.20.1 には Java 17 が必要です。PROXPANEL_JAVA17_HOME に Java 17 のインストール先を指定してください")
 }
 
 func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions, onLine func(string)) error {
@@ -214,6 +256,14 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 		}
 		download := fmt.Sprintf("https://api.purpurmc.org/v2/purpur/%s/%s/download", url.PathEscape(mcVer), url.PathEscape(build))
 		return h.downloadFile(ctx, download, destJar, onLine)
+
+	case "minecraft-java-mohist":
+		if _, err := h.serverJava(ctx, opts.TemplateSlug); err != nil {
+			return err
+		}
+		const download = "https://api.mohistmc.com/project/mohist/1.20.1/builds/1060/download"
+		const checksum = "136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f"
+		return h.downloadVerifiedFile(ctx, download, destJar, checksum, onLine)
 
 	case "minecraft-java-vanilla":
 		var manifest struct {
@@ -381,7 +431,11 @@ func (h *HostJavaRuntime) allocateLoopbackTCPPortLocked(startPort int) int {
 	return startPort
 }
 
-func (h *HostJavaRuntime) StartServer(_ context.Context, opts StartOptions, cb ContainerCallbacks) (*RunningInfo, error) {
+func (h *HostJavaRuntime) StartServer(ctx context.Context, opts StartOptions, cb ContainerCallbacks) (*RunningInfo, error) {
+	javaBin, err := h.serverJava(ctx, opts.TemplateSlug)
+	if err != nil {
+		return nil, err
+	}
 	h.mu.Lock()
 	if existing, ok := h.procs[opts.ServerID]; ok {
 		pm := map[int]int{25565: existing.gamePort, 24454: existing.voicePort}
@@ -425,7 +479,7 @@ func (h *HostJavaRuntime) StartServer(_ context.Context, opts StartOptions, cb C
 		args = append(args, tok)
 	}
 
-	cmd := exec.CommandContext(runCtx, h.javaBin, args...)
+	cmd := exec.CommandContext(runCtx, javaBin, args...)
 	cmd.Dir = opts.DataDir
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {

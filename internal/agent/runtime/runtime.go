@@ -20,6 +20,7 @@ type InstallOptions struct {
 type StartOptions struct {
 	DockerOnly      bool
 	ServerID        string
+	TemplateSlug    string
 	DataDir         string
 	Image           string
 	Workdir         string

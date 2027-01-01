@@ -22,6 +22,7 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 | ゲーム | 実行環境 | ゲーム側のポート |
 | --- | --- | --- |
 | Minecraft Java（Paper / Purpur / Vanilla / Fabric / Forge / NeoForge） | Windows ホスト / Linux Docker | TCP 25565 |
+| Minecraft Java - Mohist（1.20.1） | Windows ホスト（Java 17） / Linux Docker | TCP 25565 |
 | Minecraft Bedrock | Linux Docker（amd64） | UDP 19132 |
 | Terraria | Linux Docker（amd64） | TCP 7777 |
 | Factorio | Linux Docker（amd64） | UDP 34197 |
@@ -30,7 +31,11 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 | Teeworlds | Linux Docker（amd64） | UDP 8303 |
 | Vintage Story | Linux Docker（amd64） | TCP 42420、任意で UDP 42420 |
 
-Purpur と Bedrock を作成する際は Minecraft EULA に同意してください。Luanti は [公式コンテナ](https://docs.luanti.org/for-server-hosts/setup/containers/) と [Minetest Game](https://github.com/luanti-org/minetest_game) を使います。OpenTTD は [コミュニティの専用コンテナ](https://github.com/ropenttd/docker_openttd) を使います。Teeworlds と Vintage Story はそれぞれの専用サーバー配布元から取得します。 [Teeworlds](https://www.teeworlds.com/?page=downloads) [Vintage Story](https://www.vintagestory.at/selfhosting/)
+Mohist、Purpur、Bedrock を作成する際は Minecraft EULA に同意してください。Luanti は [公式コンテナ](https://docs.luanti.org/for-server-hosts/setup/containers/) と [Minetest Game](https://github.com/luanti-org/minetest_game) を使います。OpenTTD は [コミュニティの専用コンテナ](https://github.com/ropenttd/docker_openttd) を使います。Teeworlds と Vintage Story はそれぞれの専用サーバー配布元から取得します。 [Teeworlds](https://www.teeworlds.com/?page=downloads) [Vintage Story](https://www.vintagestory.at/selfhosting/)
+
+Mohist では Forge MOD と Bukkit / Spigot プラグインを併用できます。公式ページで既存の配布は継続されていますが、コアのメンテナンスは終了しています。テンプレートは Minecraft 1.20.1 のビルド 1060 を取得して SHA-256 を確認します。 [Mohist の配布ページ](https://www.mohistmc.com/downloadSoftware?project=mohist)
+
+Windows のホスト実行では、環境変数 PROXPANEL_JAVA17_HOME で指定した Java 17、Proxpanel の実行ファイル横の java-17 フォルダ、PATH の Java の順で探します。Java 17 のフォルダには bin/java.exe が必要です。Linux Docker では Java 17 コンテナを使います。
 
 ### YAML の例
 

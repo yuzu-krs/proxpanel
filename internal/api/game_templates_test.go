@@ -40,12 +40,27 @@ func TestGameTemplatesCanProvision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	games := []string{"minecraft-bedrock", "terraria", "factorio", "luanti", "openttd", "teeworlds", "vintage-story", "minecraft-java-purpur"}
-	for _, slug := range games {
+	games := []struct {
+		slug         string
+		dockerOnly   bool
+		explicitEULA bool
+	}{
+		{"minecraft-bedrock", true, true},
+		{"terraria", true, false},
+		{"factorio", true, false},
+		{"luanti", true, false},
+		{"openttd", true, false},
+		{"teeworlds", true, false},
+		{"vintage-story", true, false},
+		{"minecraft-java-purpur", false, true},
+		{"minecraft-java-mohist", false, true},
+	}
+	for _, game := range games {
+		slug := game.slug
 		input := service.CreateServerInput{
 			Name: slug, TemplateSlug: slug, OwnerUserID: owner.ID, TunnelEnabled: new(false),
 		}
-		if slug == "minecraft-bedrock" || slug == "minecraft-java-purpur" {
+		if game.explicitEULA {
 			if _, err := panel.CreateServer(ctx, input); err == nil {
 				t.Fatalf("provisioned %s without EULA consent", slug)
 			}
@@ -57,7 +72,7 @@ func TestGameTemplatesCanProvision(t *testing.T) {
 		}
 		request := gateway.deployed[len(gateway.deployed)-1]
 		if request.ServerID != server.ID || request.TemplateSpec.Metadata.Slug != slug ||
-			!request.RunInstaller || !request.StartAfterDeploy || request.TemplateSpec.Runtime.DockerOnly != (slug != "minecraft-java-purpur") {
+			!request.RunInstaller || !request.StartAfterDeploy || request.TemplateSpec.Runtime.DockerOnly != game.dockerOnly {
 			t.Fatalf("incorrect deployment for %s: %+v", slug, request)
 		}
 	}

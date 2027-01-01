@@ -210,12 +210,12 @@ func (d *DockerRuntime) RunInstaller(ctx context.Context, opts InstallOptions, o
 		"Cmd":        []string{"/bin/sh", "-c", opts.Script},
 		"HostConfig": hostConfig,
 	}
-	if opts.DockerOnly {
+	if opts.DockerOnly || opts.TemplateSlug == "minecraft-java-mohist" {
 		uid, gid := dockerGameUser()
 		config["User"] = "0:0"
 		config["Entrypoint"] = []string{"/bin/sh", "-c"}
 		config["Cmd"] = []string{`/bin/sh -c "$1" && chown -hR "$2" /mnt/server`, "proxpanel-install", opts.Script, fmt.Sprintf("%d:%d", uid, gid)}
-		// Native game packages can use the package manager and prepare their
+		// Game installers can use the package manager and prepare their
 		// data directory. The game itself still runs as a non-root user.
 		hostConfig["CapAdd"] = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}
 	}
@@ -303,7 +303,7 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 			},
 		},
 	}
-	if opts.DockerOnly {
+	if opts.DockerOnly || opts.TemplateSlug == "minecraft-java-mohist" {
 		if len(opts.Command) == 0 || opts.Command[0] == "" {
 			return nil, fmt.Errorf("game startup command is empty")
 		}

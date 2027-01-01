@@ -325,6 +325,7 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 	info, err := e.rt.StartServer(ctx, runtime.StartOptions{
 		DockerOnly:      req.TemplateSpec.Runtime.DockerOnly,
 		ServerID:        req.ServerID,
+		TemplateSlug:    req.TemplateSpec.Metadata.Slug,
 		DataDir:         sfs.BaseDir(),
 		Image:           req.DockerImage,
 		Workdir:         req.TemplateSpec.Runtime.Workdir,

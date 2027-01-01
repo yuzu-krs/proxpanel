@@ -145,7 +145,7 @@ function FixedAddressSelect({ lang, value, choices, disabled, invalid, onChange 
       onChange(next);
       combobox.closeDropdown();
     }}>
-      <Combobox.Target>
+      <Combobox.Target targetType="button" withExpandedAttribute>
         <InputBase
           component="button"
           type="button"

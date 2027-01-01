@@ -801,7 +801,9 @@ export function CreateServerModal({
   const canPublish = Boolean(proxlane?.configured && (primaryProto !== 'udp' || proxlane.udp_allowed));
   const dockerOnly = currentTmpl?.spec?.runtime?.docker_only;
   const runtimeUnavailable = dockerOnly && runtimeName !== 'docker-engine' && runtimeName !== 'mock-container-runtime';
-  const bedrockEulaRequired = selectedSlug === 'minecraft-bedrock' && vars.EULA !== 'true';
+  const requiresMinecraftEula = selectedSlug.startsWith('minecraft-') &&
+    currentTmpl?.spec?.variables.some((variable) => variable.key === 'EULA' && variable.validation_regex === '^true$');
+  const minecraftEulaPending = requiresMinecraftEula && vars.EULA !== 'true';
   const freeReserved = (proxlane?.reserved_endpoints || []).filter(
     (ep) => ep.protocol === primaryProto && !ep.assigned_server_id
   );
@@ -835,7 +837,7 @@ export function CreateServerModal({
   };
 
   const submitCreate = async () => {
-    if (runtimeUnavailable || bedrockEulaRequired || publishError) return;
+    if (runtimeUnavailable || minecraftEulaPending || publishError) return;
     setErr('');
     setLoading(true);
     try {
@@ -1048,7 +1050,7 @@ export function CreateServerModal({
             {(currentTmpl?.spec?.variables || [])
               .filter((v) => v.user_viewable)
               .map((v) =>
-                selectedSlug === 'minecraft-bedrock' && v.key === 'EULA' ? (
+                requiresMinecraftEula && v.key === 'EULA' ? (
                   <Checkbox
                     key={v.key}
                     checked={vars[v.key] === 'true'}
@@ -1095,7 +1097,7 @@ export function CreateServerModal({
             {tr(lang, '次へ', 'Next')}
           </Button>
         ) : (
-          <Button disabled={runtimeUnavailable || bedrockEulaRequired || Boolean(publishError)} loading={loading} onClick={submitCreate}>
+          <Button disabled={runtimeUnavailable || minecraftEulaPending || Boolean(publishError)} loading={loading} onClick={submitCreate}>
             {tr(lang, 'プロビジョニング開始', 'Start Provisioning')}
           </Button>
         )}

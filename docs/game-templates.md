@@ -15,7 +15,24 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 
 ネイティブの Linux ゲームには `runtime.docker_only: true` を指定します。x86-64 用の配布物を使う場合は `runtime.architecture: amd64` を指定します。この形式の起動定義は配列の要素をそれぞれ 1 引数として渡し、インストールと実行はいずれも Docker コンテナで行われます。
 
-同梱のゲームテンプレートには Minecraft Java 各種のほか、Minecraft Bedrock（UDP 19132）、Terraria（TCP 7777）、Factorio（UDP 34197）があります。Bedrock は Minecraft の公式配布先、Terraria は Terraria の公式専用サーバー配布先、Factorio は Factorio の公式ヘッドレス配布先から取得します。実行ファイルは Proxpanel のリリースに同梱されません。
+### 同梱テンプレート
+
+サーバーの作成時に配布元からゲーム本体を取得します。表のポートはゲーム側のポートです。
+
+| ゲーム | 実行環境 | ゲーム側のポート |
+| --- | --- | --- |
+| Minecraft Java（Paper / Purpur / Vanilla / Fabric / Forge / NeoForge） | Windows ホスト / Linux Docker | TCP 25565 |
+| Minecraft Bedrock | Linux Docker（amd64） | UDP 19132 |
+| Terraria | Linux Docker（amd64） | TCP 7777 |
+| Factorio | Linux Docker（amd64） | UDP 34197 |
+| Luanti - Minetest Game | Linux Docker | UDP 30000 |
+| OpenTTD | Linux Docker | TCP 3979、任意で検索用 UDP 3979 |
+| Teeworlds | Linux Docker（amd64） | UDP 8303 |
+| Vintage Story | Linux Docker（amd64） | TCP 42420、任意で UDP 42420 |
+
+Purpur と Bedrock を作成する際は Minecraft EULA に同意してください。Luanti は [公式コンテナ](https://docs.luanti.org/for-server-hosts/setup/containers/) と [Minetest Game](https://github.com/luanti-org/minetest_game) を使います。OpenTTD は [コミュニティの専用コンテナ](https://github.com/ropenttd/docker_openttd) を使います。Teeworlds と Vintage Story はそれぞれの専用サーバー配布元から取得します。 [Teeworlds](https://www.teeworlds.com/?page=downloads) [Vintage Story](https://www.vintagestory.at/selfhosting/)
+
+### YAML の例
 
 ```yaml
 apiVersion: proxpanel.io/v1

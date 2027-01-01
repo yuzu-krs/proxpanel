@@ -1,0 +1,86 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: luanti
+  name: "Luanti - Minetest Game"
+  game_category: luanti
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "Luanti で Minetest Game を遊べるサンドボックスサーバー。"
+  tags: ["luanti", "minetest", "sandbox", "udp"]
+
+runtime:
+  docker_only: true
+  default_image: "ghcr.io/luanti-org/luanti:5.15.1"
+  workdir: "/var/lib/minetest"
+  command:
+    - "/usr/local/bin/luantiserver"
+    - "--config"
+    - "/var/lib/minetest/minetest.conf"
+    - "--world"
+    - "/var/lib/minetest/worlds/world"
+    - "--gameid"
+    - "minetest"
+    - "--port"
+    - "30000"
+  stop:
+    type: signal
+    timeout_seconds: 60
+  startup_detection:
+    done_regex: "(?i)server for gameid.*listening"
+
+ports:
+  - key: game
+    name: "Luanti"
+    protocol: udp
+    container_port: 30000
+    primary: true
+    default_tunnel_enabled: true
+
+variables:
+  - key: HOME
+    name: "Luanti データディレクトリ"
+    type: string
+    default: "/var/lib/minetest"
+    user_viewable: false
+    user_editable: false
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "16"
+    min: 1
+    max: 128
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: minetest.conf
+    format: properties
+    create_if_missing: true
+    set:
+      server_announce: "false"
+      max_users: "{{MAX_PLAYERS}}"
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 600
+  script: |
+    set -eu
+    game_dir=/mnt/server/.minetest/games/minetest_game
+    mkdir -p /mnt/server/worlds
+    if [ -f "$game_dir/game.conf" ]; then
+      exit 0
+    fi
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    url="https://codeload.github.com/luanti-org/minetest_game/tar.gz/refs/tags/5.8.0"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$url" -o "$tmp/game.tar.gz"
+    mkdir "$tmp/game"
+    tar -xzf "$tmp/game.tar.gz" --strip-components=1 -C "$tmp/game"
+    test -f "$tmp/game/game.conf"
+    mkdir -p "$game_dir"
+    cp -a "$tmp/game/." "$game_dir/"

@@ -1,0 +1,56 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: openttd
+  name: "OpenTTD"
+  game_category: openttd
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "鉄道や道路などの交通網を運営する経営シミュレーションの専用サーバー。"
+  tags: ["openttd", "simulation", "tcp"]
+
+runtime:
+  docker_only: true
+  default_image: "ghcr.io/ropenttd/openttd:stable"
+  workdir: "/config"
+  command: ["/usr/bin/env", "loadgame=exit", "DEBUG=net=3", "/usr/local/bin/entrypoint"]
+  stop:
+    type: signal
+    timeout_seconds: 60
+  startup_detection:
+    done_regex: "Listening on .*:3979"
+
+ports:
+  - key: game
+    name: "OpenTTD"
+    protocol: tcp
+    container_port: 3979
+    primary: true
+    default_tunnel_enabled: true
+  - key: discovery
+    name: "OpenTTD サーバー検索"
+    protocol: udp
+    container_port: 3979
+    primary: false
+    default_tunnel_enabled: false
+
+variables: []
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 60
+  script: |
+    set -eu
+    cd /mnt/server
+    if [ ! -f openttd.cfg ]; then
+      cat > openttd.cfg <<'EOF'
+    [gui]
+    autosave_on_exit = true
+
+    [network]
+    server_name = Proxpanel OpenTTD
+    server_port = 3979
+    server_game_type = local
+    EOF
+    fi

@@ -12,7 +12,7 @@
 ## 特徴
 
 - **ポート開放・固定IP不要**: Proxlane トークンを貼り付けるだけで、友達がすぐ参加できる公開アドレスを自動発行
-- **1画面でかんたん作成**: Minecraft Java（Paper / Vanilla / Fabric / Forge / NeoForge）、Minecraft Bedrock、Terraria、Factorio をテンプレートから作成
+- **1画面でかんたん作成**: Minecraft Java（Paper / Purpur / Vanilla / Fabric / Forge / NeoForge）、Minecraft Bedrock、Terraria、Factorio、Luanti、OpenTTD、Teeworlds、Vintage Story をテンプレートから作成
 - **初心者でも迷わない管理画面**: ゲームモード・難易度・最大人数の変更、OP付与、ホワイトリスト追加、自動バックアップまでボタン操作で完結
 - **1人の Proxlane 契約でシェア可能**: 運営者1人が Proxlane を契約していれば、保有しているトンネル枠で複数のサーバーを公開可能
 
@@ -67,7 +67,7 @@ docker compose up -d --build
 2. テンプレート（迷ったら **`Minecraft Java - Paper`** がおすすめ）とメモリ量・公開設定を選んで作成します。
 3. ゲームサーバー本体のダウンロードと初回起動が行われます。
 
-Bedrock・Terraria・Factorio は **x86-64 Linux の Docker** で動作します。Bedrock の作成時は Minecraft EULA への同意が必要です。外部公開する場合、Bedrock（UDP 19132）と Factorio（UDP 34197）は UDP 対応の Proxlane 枠を使い、Terraria は TCP 7777 を使います。ここでのポートはゲーム側のポートです。
+Purpur を含む Minecraft Java は Windows のホスト実行と Linux の Docker に対応します。Purpur と Bedrock の作成時は Minecraft EULA への同意が必要です。Luanti と OpenTTD は Linux の Docker、Bedrock・Terraria・Factorio・Teeworlds・Vintage Story は **x86-64 Linux の Docker** で動作します。各ゲームの通信方式とポートは [同梱テンプレート一覧](docs/game-templates.md#同梱テンプレート) を参照してください。
 
 「リソース・公開」でゲーム側のプロトコルとポートを確認し、公開ポートの割り当て方法を選びます。通常は「動的ポート」でそのまま公開できます。同じ公開ポートを使い続ける場合は「予約済みの固定ポート」を選びます。
 

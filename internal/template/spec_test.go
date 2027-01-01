@@ -18,13 +18,18 @@ func TestOfficialTemplatesParseAndRender(t *testing.T) {
 		executable string
 		port       int
 		protocol   string
+		arch       string
 	}{
-		"minecraft-bedrock": {"./bedrock_server", 19132, "udp"},
-		"terraria":          {"./TerrariaServer.bin.x86_64", 7777, "tcp"},
-		"factorio":          {"./bin/x64/factorio", 34197, "udp"},
+		"minecraft-bedrock": {"./bedrock_server", 19132, "udp", "amd64"},
+		"terraria":          {"./TerrariaServer.bin.x86_64", 7777, "tcp", "amd64"},
+		"factorio":          {"./bin/x64/factorio", 34197, "udp", "amd64"},
+		"luanti":            {"/usr/local/bin/luantiserver", 30000, "udp", ""},
+		"openttd":           {"/usr/bin/env", 3979, "tcp", ""},
+		"teeworlds":         {"/bin/sh", 8303, "udp", "amd64"},
+		"vintage-story":     {"dotnet", 42420, "tcp", "amd64"},
 	}
-	if len(entries) != 5+len(games) {
-		t.Fatalf("expected %d official templates, got %d", 5+len(games), len(entries))
+	if len(entries) != 6+len(games) {
+		t.Fatalf("expected %d official templates, got %d", 6+len(games), len(entries))
 	}
 
 	for _, e := range entries {
@@ -37,9 +42,9 @@ func TestOfficialTemplatesParseAndRender(t *testing.T) {
 			t.Fatalf("validate %s: %v", e.Name(), err)
 		}
 		var overrides map[string]string
-		if spec.Metadata.Slug == "minecraft-bedrock" {
+		if spec.Metadata.Slug == "minecraft-bedrock" || spec.Metadata.Slug == "minecraft-java-purpur" {
 			if _, err := template.ResolveVariables(spec, nil, nil, true); err == nil {
-				t.Fatal("Bedrock accepted a create request without EULA consent")
+				t.Fatalf("%s accepted a create request without EULA consent", spec.Metadata.Slug)
 			}
 			overrides = map[string]string{"EULA": "true"}
 		}
@@ -53,7 +58,7 @@ func TestOfficialTemplatesParseAndRender(t *testing.T) {
 		}
 		cmd := template.RenderCommand(spec, vars, 4096)
 		if game, ok := games[spec.Metadata.Slug]; ok {
-			if len(cmd) == 0 || cmd[0] != game.executable || !spec.Runtime.DockerOnly || spec.Runtime.Architecture != "amd64" {
+			if len(cmd) == 0 || cmd[0] != game.executable || !spec.Runtime.DockerOnly || spec.Runtime.Architecture != game.arch {
 				t.Fatalf("unexpected native runtime for %s: %v", spec.Metadata.Slug, spec.Runtime)
 			}
 			if !slices.ContainsFunc(spec.Ports, func(p template.PortSpec) bool {

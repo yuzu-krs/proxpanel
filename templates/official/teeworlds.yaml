@@ -1,0 +1,76 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: teeworlds
+  name: "Teeworlds"
+  game_category: teeworlds
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "軽量な 2D 対戦アクション。公式の専用サーバーと標準マップで開始できます。"
+  tags: ["teeworlds", "action", "udp"]
+
+runtime:
+  docker_only: true
+  architecture: amd64
+  default_image: "debian:bookworm-slim"
+  workdir: "/data"
+  command: ["/bin/sh", "./start-server.sh"]
+  stop:
+    type: signal
+    timeout_seconds: 30
+  startup_detection:
+    done_regex: "(?i)(server name is|game server initialized)"
+
+ports:
+  - key: game
+    name: "Teeworlds"
+    protocol: udp
+    container_port: 8303
+    primary: true
+    default_tunnel_enabled: true
+
+variables: []
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 600
+  script: |
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    url="https://github.com/teeworlds/teeworlds/releases/download/0.7.5/teeworlds-0.7.5-linux_x86_64.tar.gz"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$url" -o "$tmp/server.tar.gz"
+    tar -xzf "$tmp/server.tar.gz" -C "$tmp"
+    binary=$(find "$tmp" -type f -name teeworlds_srv -print -quit)
+    test -n "$binary"
+    maps="$(dirname "$binary")/data/maps"
+    test -f "$maps/dm1.map"
+    cd /mnt/server
+    install -m 0755 "$binary" teeworlds_srv
+    mkdir -p data/maps data/mapres
+    cp -a "$maps/." data/maps/
+    if [ ! -f storage.cfg ]; then
+      printf '%s\n' 'add_path $CURRENTDIR' 'add_path $DATADIR' > storage.cfg
+    fi
+    cat > start-server.sh <<'EOF'
+    #!/bin/sh
+    ./teeworlds_srv -f server.cfg &
+    server_pid=$!
+    # Forward container shutdown to the game running as a child process.
+    trap 'kill -TERM "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; exit 0' TERM INT
+    wait "$server_pid"
+    EOF
+    if [ ! -f server.cfg ]; then
+      cat > server.cfg <<'EOF'
+    sv_name Proxpanel Teeworlds
+    sv_port 8303
+    sv_map dm1
+    sv_gametype dm
+    sv_max_clients 12
+    sv_register 0
+    EOF
+    fi

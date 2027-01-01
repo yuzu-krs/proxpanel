@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -205,6 +206,14 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 			onLine(fmt.Sprintf("[Installer] Resolved Paper %s build #%d (%s)", mcVer, targetBuild.ID, targetBuild.Channel))
 		}
 		return h.downloadFile(ctx, dl.URL, destJar, onLine)
+
+	case "minecraft-java-purpur":
+		build := strings.TrimSpace(opts.EnvVars["PURPUR_BUILD"])
+		if build == "" {
+			build = "latest"
+		}
+		download := fmt.Sprintf("https://api.purpurmc.org/v2/purpur/%s/%s/download", url.PathEscape(mcVer), url.PathEscape(build))
+		return h.downloadFile(ctx, download, destJar, onLine)
 
 	case "minecraft-java-vanilla":
 		var manifest struct {

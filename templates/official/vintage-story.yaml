@@ -1,0 +1,83 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: vintage-story
+  name: "Vintage Story"
+  game_category: vintage-story
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "公式の専用サーバーで遊べるクラフトサバイバル。"
+  tags: ["vintage-story", "survival", "tcp", "udp"]
+
+runtime:
+  docker_only: true
+  architecture: amd64
+  default_image: "mcr.microsoft.com/dotnet/runtime:10.0"
+  workdir: "/data"
+  command:
+    - "dotnet"
+    - "VintagestoryServer.dll"
+    - "--dataPath"
+    - "/data/serverdata"
+    - "--port"
+    - "42420"
+    - "--maxclients"
+    - "{{MAX_PLAYERS}}"
+  stop:
+    type: stdin
+    command: "/stop"
+    timeout_seconds: 90
+  startup_detection:
+    done_regex: "(?i)dedicated server now running"
+
+ports:
+  - key: game
+    name: "Vintage Story"
+    protocol: tcp
+    container_port: 42420
+    primary: true
+    default_tunnel_enabled: true
+  - key: game-udp
+    name: "Vintage Story (UDP)"
+    protocol: udp
+    container_port: 42420
+    primary: false
+    default_tunnel_enabled: false
+
+variables:
+  - key: VS_VERSION
+    name: "Vintage Story バージョン"
+    description: ".NET 10 対応の安定版 1.22 系"
+    type: string
+    default: "1.22.8"
+    required: true
+    validation_regex: "^1\\.22\\.[0-9]+$"
+    user_viewable: true
+    user_editable: true
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "16"
+    min: 1
+    max: 128
+    user_viewable: true
+    user_editable: true
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 900
+  script: |
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    url="https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_${VS_VERSION}.tar.gz"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 600 "$url" -o "$tmp/server.tar.gz"
+    mkdir "$tmp/server"
+    tar -xzf "$tmp/server.tar.gz" -C "$tmp/server"
+    entry=$(find "$tmp/server" -type f -name VintagestoryServer.dll -print -quit)
+    test -n "$entry"
+    cp -a "$(dirname "$entry")/." /mnt/server/

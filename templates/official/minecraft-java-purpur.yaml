@@ -1,0 +1,103 @@
+apiVersion: proxpanel.io/v1
+kind: GameTemplate
+
+metadata:
+  slug: minecraft-java-purpur
+  name: "Minecraft Java - Purpur"
+  game_category: minecraft-java
+  version: "1.0.0"
+  author: "Proxpanel Official"
+  description: "Paper 互換のプラグインを使いながら、ゲームルールを細かく調整できる Minecraft Java サーバー。"
+  tags: ["minecraft", "java", "purpur", "plugin"]
+
+runtime:
+  default_image: "eclipse-temurin:21-jre-jammy"
+  workdir: "/data"
+  command: ["java", "-Xms128M", "-Xmx{{SERVER_MEMORY_MB}}M", "-jar", "server.jar", "--nogui"]
+  stop:
+    type: stdin
+    command: stop
+    timeout_seconds: 60
+  startup_detection:
+    done_regex: "\\)! For help, type \"help\""
+  backup_hooks:
+    pre_command: "save-off\nsave-all flush"
+    post_command: "save-on"
+
+ports:
+  - key: game
+    name: "Minecraft Java"
+    protocol: tcp
+    container_port: 25565
+    primary: true
+    default_tunnel_enabled: true
+  - key: voicechat
+    name: "Simple Voice Chat (UDP)"
+    protocol: udp
+    container_port: 24454
+    primary: false
+    default_tunnel_enabled: false
+
+variables:
+  - key: MC_VERSION
+    name: "Minecraft バージョン"
+    description: "Java 21 対応の Minecraft 1.21 系"
+    type: string
+    default: "1.21.11"
+    required: true
+    validation_regex: "^1\\.21(\\.[0-9]+)?$"
+    user_viewable: true
+    user_editable: true
+  - key: PURPUR_BUILD
+    name: "Purpur ビルド番号"
+    description: "latest またはビルド番号"
+    type: string
+    default: "latest"
+    required: true
+    validation_regex: "^(latest|[0-9]+)$"
+    user_viewable: true
+    user_editable: true
+  - key: EULA
+    name: "Minecraft EULA 同意"
+    type: boolean
+    default: "false"
+    required: true
+    validation_regex: "^true$"
+    user_viewable: true
+    user_editable: true
+  - key: MAX_PLAYERS
+    name: "最大プレイヤー数"
+    type: integer
+    default: "20"
+    min: 1
+    max: 500
+    user_viewable: true
+    user_editable: true
+
+config_files:
+  - path: eula.txt
+    format: properties
+    create_if_missing: true
+    set:
+      eula: "{{EULA}}"
+  - path: server.properties
+    format: properties
+    create_if_missing: true
+    set:
+      server-port: "25565"
+      max-players: "{{MAX_PLAYERS}}"
+
+install:
+  image: "debian:bookworm-slim"
+  timeout_seconds: 600
+  script: |
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl
+    cd /mnt/server
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    url="https://api.purpurmc.org/v2/purpur/$MC_VERSION/$PURPUR_BUILD/download"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$url" -o "$tmp"
+    install -m 0644 "$tmp" server.jar

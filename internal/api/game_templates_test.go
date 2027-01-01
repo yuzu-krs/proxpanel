@@ -24,7 +24,7 @@ func (g *catalogGateway) DeployServer(_ context.Context, _ string, request nodeg
 	return nil
 }
 
-func TestNativeGameTemplatesCanProvision(t *testing.T) {
+func TestGameTemplatesCanProvision(t *testing.T) {
 	ctx := t.Context()
 	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "games.db"))
 	if err != nil {
@@ -40,13 +40,14 @@ func TestNativeGameTemplatesCanProvision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, slug := range []string{"minecraft-bedrock", "terraria", "factorio"} {
+	games := []string{"minecraft-bedrock", "terraria", "factorio", "luanti", "openttd", "teeworlds", "vintage-story", "minecraft-java-purpur"}
+	for _, slug := range games {
 		input := service.CreateServerInput{
 			Name: slug, TemplateSlug: slug, OwnerUserID: owner.ID, TunnelEnabled: new(false),
 		}
-		if slug == "minecraft-bedrock" {
+		if slug == "minecraft-bedrock" || slug == "minecraft-java-purpur" {
 			if _, err := panel.CreateServer(ctx, input); err == nil {
-				t.Fatal("provisioned Bedrock without EULA consent")
+				t.Fatalf("provisioned %s without EULA consent", slug)
 			}
 			input.Variables = map[string]string{"EULA": "true"}
 		}
@@ -56,14 +57,14 @@ func TestNativeGameTemplatesCanProvision(t *testing.T) {
 		}
 		request := gateway.deployed[len(gateway.deployed)-1]
 		if request.ServerID != server.ID || request.TemplateSpec.Metadata.Slug != slug ||
-			!request.RunInstaller || !request.StartAfterDeploy || !request.TemplateSpec.Runtime.DockerOnly {
+			!request.RunInstaller || !request.StartAfterDeploy || request.TemplateSpec.Runtime.DockerOnly != (slug != "minecraft-java-purpur") {
 			t.Fatalf("incorrect deployment for %s: %+v", slug, request)
 		}
 	}
-	panel.Cfg.RuntimeName = "host-java"
-	_, err = panel.CreateServer(ctx, service.CreateServerInput{Name: "unsupported", TemplateSlug: "terraria", OwnerUserID: owner.ID})
+	panel.Cfg.RuntimeName = "host-java-process"
+	_, err = panel.CreateServer(ctx, service.CreateServerInput{Name: "unsupported", TemplateSlug: "luanti", OwnerUserID: owner.ID})
 	var appErr *domain.AppError
-	if !errors.As(err, &appErr) || appErr.Code != "TEMPLATE_RUNTIME_REQUIRED" || len(gateway.deployed) != 3 {
+	if !errors.As(err, &appErr) || appErr.Code != "TEMPLATE_RUNTIME_REQUIRED" || len(gateway.deployed) != len(games) {
 		t.Fatalf("incompatible runtime was not blocked before deployment: %v", err)
 	}
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
@@ -71,7 +72,7 @@ func TestNativeGameTemplatesCanProvision(t *testing.T) {
 		_, err := panel.CreateServer(ctx, service.CreateServerInput{
 			Name: "Docker game", TemplateSlug: "terraria", OwnerUserID: owner.ID, TunnelEnabled: new(false),
 		})
-		if err != nil || len(gateway.deployed) != 4 {
+		if err != nil || len(gateway.deployed) != len(games)+1 {
 			t.Fatalf("compatible Docker runtime was blocked: %v", err)
 		}
 	}

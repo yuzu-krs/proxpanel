@@ -35,6 +35,7 @@ type MetadataSpec struct {
 type RuntimeSpec struct {
 	DockerOnly       bool              `yaml:"docker_only,omitempty" json:"docker_only,omitempty"`
 	Architecture     string            `yaml:"architecture,omitempty" json:"architecture,omitempty"`
+	ManageJava       bool              `yaml:"manage_java,omitempty" json:"manage_java,omitempty"`
 	DefaultImage     string            `yaml:"default_image" json:"default_image"`
 	ImageRules       []ImageRuleSpec   `yaml:"image_rules,omitempty" json:"image_rules,omitempty"`
 	Workdir          string            `yaml:"workdir" json:"workdir"`
@@ -97,10 +98,11 @@ type ConfigFileSpec struct {
 }
 
 type InstallSpec struct {
-	Image          string   `yaml:"image" json:"image"`
-	Packages       []string `yaml:"packages,omitempty" json:"packages,omitempty"`
-	TimeoutSeconds int      `yaml:"timeout_seconds" json:"timeout_seconds"`
-	Script         string   `yaml:"script" json:"script"`
+	Image           string   `yaml:"image" json:"image"`
+	UseRuntimeImage bool     `yaml:"use_runtime_image,omitempty" json:"use_runtime_image,omitempty"`
+	Packages        []string `yaml:"packages,omitempty" json:"packages,omitempty"`
+	TimeoutSeconds  int      `yaml:"timeout_seconds" json:"timeout_seconds"`
+	Script          string   `yaml:"script" json:"script"`
 }
 
 var (
@@ -260,6 +262,9 @@ func ResolveVariables(spec *Spec, current, incoming map[string]string, isAdmin b
 
 // SelectDockerImage returns the matching container image for the resolved template variables.
 func SelectDockerImage(spec *Spec, vars map[string]string) string {
+	if major := MinecraftJavaMajor(spec, vars); major != 0 {
+		return MinecraftJavaImage(major)
+	}
 	for _, rule := range spec.Runtime.ImageRules {
 		val := vars[rule.MatchVariable]
 		if re, err := regexp.Compile(rule.Pattern); err == nil && re.MatchString(val) {

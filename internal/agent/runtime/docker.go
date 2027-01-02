@@ -210,7 +210,7 @@ func (d *DockerRuntime) RunInstaller(ctx context.Context, opts InstallOptions, o
 		"Cmd":        []string{"/bin/sh", "-c", opts.Script},
 		"HostConfig": hostConfig,
 	}
-	if opts.DockerOnly || opts.TemplateSlug == "minecraft-java-mohist" {
+	if opts.DockerOnly || opts.JavaMajor != 0 {
 		uid, gid := dockerGameUser()
 		config["User"] = "0:0"
 		config["Entrypoint"] = []string{"/bin/sh", "-c"}
@@ -303,7 +303,7 @@ func (d *DockerRuntime) StartServer(ctx context.Context, opts StartOptions, cb C
 			},
 		},
 	}
-	if opts.DockerOnly || opts.TemplateSlug == "minecraft-java-mohist" {
+	if opts.DockerOnly || opts.JavaMajor != 0 {
 		if len(opts.Command) == 0 || opts.Command[0] == "" {
 			return nil, fmt.Errorf("game startup command is empty")
 		}

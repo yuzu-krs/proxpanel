@@ -1046,6 +1046,11 @@ export function CreateServerModal({
           label={tr(lang, '起動変数', 'Variables')}
           description={tr(lang, 'バージョン・EULA', 'Version & EULA')}
         >
+          {currentTmpl?.spec?.runtime?.manage_java && (
+            <Text size="sm" c="dimmed" mt="xs">
+              {tr(lang, '選んだバージョンに合わせて、使用するJavaは自動で決まります。', 'Java is selected automatically for the chosen version.')}
+            </Text>
+          )}
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm" mt="xs">
             {(currentTmpl?.spec?.variables || [])
               .filter((v) => v.user_viewable)

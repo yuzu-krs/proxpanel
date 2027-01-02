@@ -79,6 +79,9 @@ func (c *Container) CreateServer(ctx context.Context, in CreateServerInput) (*do
 	if err != nil {
 		return nil, err
 	}
+	if err := resolveJavaInstallVersion(ctx, &spec, resolvedVars); err != nil {
+		return nil, err
+	}
 	dockerImg := template.SelectDockerImage(&spec, resolvedVars)
 
 	node, err := c.selectPlacementNode(ctx, in.NodeID)
@@ -246,6 +249,10 @@ func (c *Container) buildDeployRequest(ctx context.Context, srv *domain.Server, 
 	if strings.TrimSpace(srv.StartupCommandOverride) != "" {
 		cmd = strings.Fields(srv.StartupCommandOverride)
 	}
+	image := srv.DockerImage
+	if template.MinecraftJavaMajor(spec, srv.EnvVars) != 0 {
+		image = template.SelectDockerImage(spec, srv.EnvVars)
+	}
 
 	pxToken, _ := c.GetProxlanePlainToken(ctx)
 	tunnelSpecs, err := c.buildTunnelSpecs(ctx, srv.Ports)
@@ -258,7 +265,7 @@ func (c *Container) buildDeployRequest(ctx context.Context, srv *domain.Server, 
 		ServerName:         srv.Name,
 		RunInstaller:       runInstall,
 		StartAfterDeploy:   startAfter,
-		DockerImage:        srv.DockerImage,
+		DockerImage:        image,
 		Command:            cmd,
 		EnvVars:            srv.EnvVars,
 		CPULimitPercent:    srv.CPULimitPercent,
@@ -269,6 +276,15 @@ func (c *Container) buildDeployRequest(ctx context.Context, srv *domain.Server, 
 		ProxlaneToken:      pxToken,
 		Tunnels:            tunnelSpecs,
 	}, nil
+}
+
+func resolveJavaInstallVersion(ctx context.Context, spec *template.Spec, vars map[string]string) error {
+	if err := template.ResolveMinecraftVersion(ctx, spec, vars); err != nil {
+		appErr := domain.NewError(502, "MINECRAFT_VERSION_UNAVAILABLE", "Minecraft の最新バージョンを取得できませんでした。バージョンを指定するか、時間をおいて再試行してください。", nil)
+		appErr.Err = err
+		return appErr
+	}
+	return nil
 }
 
 func (c *Container) checkTemplateRuntime(spec *template.Spec) error {
@@ -478,6 +494,11 @@ func (c *Container) UpdateServerSettings(ctx context.Context, serverID string, i
 		if err != nil {
 			return nil, err
 		}
+		if srv.EnvVars["MC_VERSION"] != "latest" {
+			if err := resolveJavaInstallVersion(ctx, spec, resolved); err != nil {
+				return nil, err
+			}
+		}
 		srv.EnvVars = resolved
 		srv.DockerImage = template.SelectDockerImage(spec, resolved)
 	}
@@ -531,12 +552,23 @@ func (c *Container) ReinstallServer(ctx context.Context, serverID string) (*doma
 	if err != nil {
 		return nil, domain.ErrNotFound("サーバー")
 	}
-	if err := c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "stop", nil); err != nil {
-		return nil, err
-	}
 	deployReq, err := c.buildDeployRequest(ctx, srv, true, false)
 	if err != nil {
 		return nil, err
+	}
+	previousVersion := srv.EnvVars["MC_VERSION"]
+	if err := resolveJavaInstallVersion(ctx, &deployReq.TemplateSpec, srv.EnvVars); err != nil {
+		return nil, err
+	}
+	if err := c.Gateway.PowerAction(ctx, srv.NodeID, srv.ID, "stop", nil); err != nil {
+		return nil, err
+	}
+	if srv.EnvVars["MC_VERSION"] != previousVersion {
+		srv.DockerImage = template.SelectDockerImage(&deployReq.TemplateSpec, srv.EnvVars)
+		deployReq.DockerImage = srv.DockerImage
+		if err := c.Store.Servers().Update(ctx, srv); err != nil {
+			return nil, err
+		}
 	}
 	_ = c.Store.Servers().UpdateStatus(ctx, srv.ID, domain.ServerStatusInstalling, "")
 	if err := c.Gateway.DeployServer(ctx, srv.NodeID, *deployReq); err != nil {

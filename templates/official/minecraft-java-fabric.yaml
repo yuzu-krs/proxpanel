@@ -11,14 +11,8 @@ metadata:
   tags: ["minecraft", "java", "fabric", "modded"]
 
 runtime:
+  manage_java: true
   default_image: "eclipse-temurin:21-jre-jammy"
-  image_rules:
-    - match_variable: "MC_VERSION"
-      pattern: "^(latest|1\\.20\\.[5-9]|1\\.2[1-9](\\.\\d+)?)$"
-      image: "eclipse-temurin:21-jre-jammy"
-    - match_variable: "MC_VERSION"
-      pattern: "^(1\\.17|1\\.18|1\\.19|1\\.20(\\.[0-4])?)(\\.\\d+)?$"
-      image: "eclipse-temurin:17-jre-jammy"
   workdir: "/data"
   command:
     - "java"
@@ -125,6 +119,8 @@ install:
   script: |
     #!/bin/sh
     set -eu
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl jq
     cd /mnt/server
     VER="${MC_VERSION}"
     if [ "${VER}" = "latest" ]; then

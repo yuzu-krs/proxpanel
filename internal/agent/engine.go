@@ -224,18 +224,7 @@ func (e *Engine) DeployServer(_ context.Context, req nodegateway.DeployRequest) 
 		bgCtx := context.Background()
 		if req.RunInstaller {
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
-			err := e.rt.RunInstaller(bgCtx, runtime.InstallOptions{
-				DockerOnly:     req.TemplateSpec.Runtime.DockerOnly,
-				ServerID:       req.ServerID,
-				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
-				DataDir:        sfs.BaseDir(),
-				Image:          req.TemplateSpec.Install.Image,
-				Script:         req.TemplateSpec.Install.Script,
-				EnvVars:        req.EnvVars,
-				TimeoutSeconds: req.TemplateSpec.Install.TimeoutSeconds,
-			}, func(line string) {
-				e.appendConsoleLine(req.ServerID, line)
-			})
+			req, err = e.installServer(bgCtx, sfs, req)
 			if err != nil {
 				e.appendConsoleLine(req.ServerID, "[Agent] Installation failed: "+err.Error())
 				e.setServerState(req.ServerID, domain.ServerStatusInstallFailed, "")
@@ -274,24 +263,21 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 		if _, statErr := os.Stat(jarPath); os.IsNotExist(statErr) {
 			e.appendConsoleLine(req.ServerID, "[Agent] "+jarName+" not found; running installer automatically...")
 			e.setServerState(req.ServerID, domain.ServerStatusInstalling, "")
-			instErr := e.rt.RunInstaller(ctx, runtime.InstallOptions{
-				DockerOnly:     req.TemplateSpec.Runtime.DockerOnly,
-				ServerID:       req.ServerID,
-				TemplateSlug:   req.TemplateSpec.Metadata.Slug,
-				DataDir:        sfs.BaseDir(),
-				Image:          req.TemplateSpec.Install.Image,
-				Script:         req.TemplateSpec.Install.Script,
-				EnvVars:        req.EnvVars,
-				TimeoutSeconds: req.TemplateSpec.Install.TimeoutSeconds,
-			}, func(line string) {
-				e.appendConsoleLine(req.ServerID, line)
-			})
+			var instErr error
+			req, instErr = e.installServer(ctx, sfs, req)
 			if instErr != nil {
 				e.appendConsoleLine(req.ServerID, "[Agent] Installation failed: "+instErr.Error())
 				e.setServerState(req.ServerID, domain.ServerStatusInstallFailed, "")
 				return instErr
 			}
 		}
+	}
+
+	req, err = resolveInstalledJava(sfs, req)
+	if err != nil {
+		e.appendConsoleLine(req.ServerID, "[Agent] "+err.Error())
+		e.setServerState(req.ServerID, domain.ServerStatusInstallFailed, "")
+		return err
 	}
 
 	for _, cf := range req.TemplateSpec.ConfigFiles {
@@ -326,6 +312,7 @@ func (e *Engine) startInternal(ctx context.Context, req nodegateway.DeployReques
 		DockerOnly:      req.TemplateSpec.Runtime.DockerOnly,
 		ServerID:        req.ServerID,
 		TemplateSlug:    req.TemplateSpec.Metadata.Slug,
+		JavaMajor:       template.MinecraftJavaMajor(&req.TemplateSpec, req.EnvVars),
 		DataDir:         sfs.BaseDir(),
 		Image:           req.DockerImage,
 		Workdir:         req.TemplateSpec.Runtime.Workdir,

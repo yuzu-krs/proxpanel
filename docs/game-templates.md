@@ -22,7 +22,7 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 | ゲーム | 実行環境 | ゲーム側のポート |
 | --- | --- | --- |
 | Minecraft Java（Paper / Purpur / Vanilla / Fabric / Forge / NeoForge） | Windows ホスト / Linux Docker | TCP 25565 |
-| Minecraft Java - Mohist（1.20.1） | Windows ホスト（Java 17） / Linux Docker | TCP 25565 |
+| Minecraft Java - Mohist（1.16.5 / 1.20.1 / 1.20.2） | Windows ホスト / Linux Docker | TCP 25565 |
 | Minecraft Bedrock | Linux Docker（amd64） | UDP 19132 |
 | Terraria | Linux Docker（amd64） | TCP 7777 |
 | Factorio | Linux Docker（amd64） | UDP 34197 |
@@ -33,9 +33,13 @@ Pterodactyl Panel の「Egg」の思想を参考に、**ゲーム固有のイン
 
 Mohist、Purpur、Bedrock を作成する際は Minecraft EULA に同意してください。Luanti は [公式コンテナ](https://docs.luanti.org/for-server-hosts/setup/containers/) と [Minetest Game](https://github.com/luanti-org/minetest_game) を使います。OpenTTD は [コミュニティの専用コンテナ](https://github.com/ropenttd/docker_openttd) を使います。Teeworlds と Vintage Story はそれぞれの専用サーバー配布元から取得します。 [Teeworlds](https://www.teeworlds.com/?page=downloads) [Vintage Story](https://www.vintagestory.at/selfhosting/)
 
-Mohist では Forge MOD と Bukkit / Spigot プラグインを併用できます。公式ページで既存の配布は継続されていますが、コアのメンテナンスは終了しています。テンプレートは Minecraft 1.20.1 のビルド 1060 を取得して SHA-256 を確認します。 [Mohist の配布ページ](https://www.mohistmc.com/downloadSoftware?project=mohist)
+Mohist では Forge MOD と Bukkit / Spigot プラグインを併用できます。テンプレートは 1.16.5 のビルド 362、1.20.1 のビルド 1060、1.20.2 のビルド 174 を取得して SHA-256 を確認します。 [Mohist の配布ページ](https://www.mohistmc.com/downloadSoftware?project=mohist)
 
-Windows のホスト実行では、環境変数 PROXPANEL_JAVA17_HOME で指定した Java 17、Proxpanel の実行ファイル横の java-17 フォルダ、PATH の Java の順で探します。Java 17 のフォルダには bin/java.exe が必要です。Linux Docker では Java 17 コンテナを使います。
+### Minecraft Java の実行環境
+
+同梱テンプレートでは Minecraft とローダーのバージョンに合う Java を自動選択します。たとえば Mohist 1.16.5 は Java 11、Mohist 1.20.1 と 1.20.2 は Java 17、Vanilla 1.21.11 は Java 21、Vanilla 26.1 系は Java 25 です。Paper は公式の推奨バージョンに合わせます。新規作成時の `latest` は実際のリリース番号で保存されます。 [Paper の Java 対応表](https://docs.papermc.io/paper/getting-started/#requirements)
+
+Windows では指定された Java があれば再利用し、見つからなければ Eclipse Temurin をユーザーのキャッシュに取得します。手動で指定する場合は `PROXPANEL_JAVA17_HOME` のようにメジャーバージョンを含む環境変数を使えます。Linux Docker では対象の Java イメージを使います。インストール済みサーバーのゲームやローダーのバージョンを編集した場合は、停止してバックアップを取った上で再インストールしてください。
 
 ### YAML の例
 

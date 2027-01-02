@@ -22,6 +22,7 @@ import (
 
 	"github.com/yuzu-krs/proxpanel/internal/agent/files"
 	"github.com/yuzu-krs/proxpanel/internal/domain"
+	"github.com/yuzu-krs/proxpanel/internal/template"
 )
 
 // HostJavaRuntime executes real Minecraft Java servers as confined local OS child processes
@@ -29,6 +30,7 @@ import (
 type HostJavaRuntime struct {
 	javaBin    string
 	httpClient *http.Client
+	javaMu     sync.Mutex
 
 	mu    sync.Mutex
 	procs map[string]*hostJavaProc
@@ -48,7 +50,7 @@ type hostJavaProc struct {
 
 func NewHostJavaRuntime() (*HostJavaRuntime, error) {
 	javaBin, err := exec.LookPath("java")
-	if err != nil {
+	if err != nil && runtime.GOOS != "windows" {
 		return nil, fmt.Errorf("java executable not found in PATH: %w", err)
 	}
 	return &HostJavaRuntime{
@@ -136,33 +138,6 @@ func (h *HostJavaRuntime) downloadVerifiedFile(ctx context.Context, url, destPat
 	return nil
 }
 
-func (h *HostJavaRuntime) serverJava(ctx context.Context, templateSlug string) (string, error) {
-	if templateSlug != "minecraft-java-mohist" {
-		return h.javaBin, nil
-	}
-	javaName := "java"
-	if runtime.GOOS == "windows" {
-		javaName = "java.exe"
-	}
-	var candidates []string
-	if home := os.Getenv("PROXPANEL_JAVA17_HOME"); home != "" {
-		candidates = append(candidates, filepath.Join(home, "bin", javaName))
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "java-17", "bin", javaName))
-	}
-	candidates = append(candidates, h.javaBin)
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	for _, candidate := range candidates {
-		version, err := exec.CommandContext(ctx, candidate, "-version").CombinedOutput()
-		if err == nil && strings.Contains(string(version), "version \"17.") {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("Mohist 1.20.1 には Java 17 が必要です。PROXPANEL_JAVA17_HOME に Java 17 のインストール先を指定してください")
-}
-
 func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions, onLine func(string)) error {
 	if opts.TimeoutSeconds > 0 {
 		var cancel context.CancelFunc
@@ -171,6 +146,14 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 	}
 	if err := os.MkdirAll(opts.DataDir, 0o750); err != nil {
 		return err
+	}
+	javaBin := h.javaBin
+	if opts.JavaMajor != 0 {
+		var err error
+		javaBin, err = h.serverJava(ctx, opts.JavaMajor, onLine)
+		if err != nil {
+			return err
+		}
 	}
 
 	jarFile := strings.TrimSpace(opts.EnvVars["SERVER_JARFILE"])
@@ -192,7 +175,7 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 			if err := h.getJSON(ctx, "https://fill.papermc.io/v3/projects/paper", &proj); err != nil || len(proj.Versions) == 0 {
 				return fmt.Errorf("resolve Paper latest version: %w", err)
 			}
-			mcVer = pickHighestReleaseVersion(proj.Versions)
+			mcVer = template.HighestReleaseVersion(proj.Versions)
 			if mcVer == "" {
 				return fmt.Errorf("no release versions found in PaperMC Fill v3 API")
 			}
@@ -258,11 +241,22 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 		return h.downloadFile(ctx, download, destJar, onLine)
 
 	case "minecraft-java-mohist":
-		if _, err := h.serverJava(ctx, opts.TemplateSlug); err != nil {
-			return err
+		version := opts.EnvVars["MC_VERSION"]
+		var build, checksum string
+		switch version {
+		case "", "1.20.1":
+			version, build = "1.20.1", "1060"
+			checksum = "136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f"
+		case "1.20.2":
+			build = "174"
+			checksum = "b14e7319968829926e7db94913732df0f11f55684c6f6f50e7be6c19e87a5544"
+		case "1.16.5":
+			build = "362"
+			checksum = "fbc20c8f5d5c981d3ef4aa2006e641a01f21506f0cd70040b9d0d9112b7d8e86"
+		default:
+			return fmt.Errorf("Mohist is not available for Minecraft %q", version)
 		}
-		const download = "https://api.mohistmc.com/project/mohist/1.20.1/builds/1060/download"
-		const checksum = "136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f"
+		download := fmt.Sprintf("https://api.mohistmc.com/project/mohist/%s/builds/%s/download", version, build)
 		return h.downloadVerifiedFile(ctx, download, destJar, checksum, onLine)
 
 	case "minecraft-java-vanilla":
@@ -356,7 +350,7 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 			return err
 		}
 		defer os.Remove(instJar)
-		return h.runJavaInstaller(ctx, opts.DataDir, instJar, onLine)
+		return h.runJavaInstaller(ctx, javaBin, opts.DataDir, instJar, onLine)
 
 	case "minecraft-java-neoforge":
 		neoVer := strings.TrimSpace(opts.EnvVars["NEOFORGE_VERSION"])
@@ -366,7 +360,7 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 			return err
 		}
 		defer os.Remove(instJar)
-		return h.runJavaInstaller(ctx, opts.DataDir, instJar, onLine)
+		return h.runJavaInstaller(ctx, javaBin, opts.DataDir, instJar, onLine)
 
 	default:
 		shBin, err := exec.LookPath("sh")
@@ -390,11 +384,11 @@ func (h *HostJavaRuntime) RunInstaller(ctx context.Context, opts InstallOptions,
 	}
 }
 
-func (h *HostJavaRuntime) runJavaInstaller(ctx context.Context, dataDir, installerJar string, onLine func(string)) error {
+func (h *HostJavaRuntime) runJavaInstaller(ctx context.Context, javaBin, dataDir, installerJar string, onLine func(string)) error {
 	if onLine != nil {
 		onLine("[Installer] Running Java server installer...")
 	}
-	cmd := exec.CommandContext(ctx, h.javaBin, "-jar", installerJar, "--installServer")
+	cmd := exec.CommandContext(ctx, javaBin, "-jar", installerJar, "--installServer")
 	cmd.Dir = dataDir
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -432,7 +426,11 @@ func (h *HostJavaRuntime) allocateLoopbackTCPPortLocked(startPort int) int {
 }
 
 func (h *HostJavaRuntime) StartServer(ctx context.Context, opts StartOptions, cb ContainerCallbacks) (*RunningInfo, error) {
-	javaBin, err := h.serverJava(ctx, opts.TemplateSlug)
+	javaBin, err := h.serverJava(ctx, opts.JavaMajor, func(line string) {
+		if cb.OnLine != nil {
+			cb.OnLine(opts.ServerID, line)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -648,38 +646,4 @@ func (h *HostJavaRuntime) WriteStdin(_ context.Context, serverID, command string
 
 func (h *HostJavaRuntime) RemoveServer(ctx context.Context, serverID string) error {
 	return h.KillServer(ctx, serverID)
-}
-
-func pickHighestReleaseVersion(groups map[string][]string) string {
-	var best string
-	var bestTuple [3]int
-	for _, list := range groups {
-		for _, v := range list {
-			if strings.Contains(v, "-") {
-				continue
-			}
-			parts := strings.Split(v, ".")
-			var tup [3]int
-			valid := true
-			for i := 0; i < len(parts) && i < 3; i++ {
-				n, err := strconv.Atoi(parts[i])
-				if err != nil {
-					valid = false
-					break
-				}
-				tup[i] = n
-			}
-			if !valid {
-				continue
-			}
-			if best == "" ||
-				tup[0] > bestTuple[0] ||
-				(tup[0] == bestTuple[0] && tup[1] > bestTuple[1]) ||
-				(tup[0] == bestTuple[0] && tup[1] == bestTuple[1] && tup[2] > bestTuple[2]) {
-				best = v
-				bestTuple = tup
-			}
-		}
-	}
-	return best
 }

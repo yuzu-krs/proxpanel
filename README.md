@@ -67,7 +67,7 @@ docker compose up -d --build
 2. テンプレート（迷ったら **`Minecraft Java - Paper`** がおすすめ）とメモリ量・公開設定を選んで作成します。
 3. ゲームサーバー本体のダウンロードと初回起動が行われます。
 
-Minecraft Java は Windows のホスト実行と Linux の Docker に対応します。Mohist 1.20.1 のホスト実行には Java 17 が必要です。Mohist、Purpur、Bedrock の作成時は Minecraft EULA への同意が必要です。Luanti と OpenTTD は Linux の Docker、Bedrock・Terraria・Factorio・Teeworlds・Vintage Story は **x86-64 Linux の Docker** で動作します。各ゲームの通信方式とポートは [同梱テンプレート一覧](docs/game-templates.md#同梱テンプレート) を参照してください。
+Minecraft Java は Windows のホスト実行と Linux の Docker に対応します。同梱テンプレートでは Minecraft とローダーのバージョンに合う Java をサーバーごとに自動選択します。Mohist、Purpur、Bedrock の作成時は Minecraft EULA への同意が必要です。Luanti と OpenTTD は Linux の Docker、Bedrock・Terraria・Factorio・Teeworlds・Vintage Story は **x86-64 Linux の Docker** で動作します。各ゲームの通信方式とポートは [同梱テンプレート一覧](docs/game-templates.md#同梱テンプレート) を参照してください。
 
 「リソース・公開」でゲーム側のプロトコルとポートを確認し、公開ポートの割り当て方法を選びます。通常は「動的ポート」でそのまま公開できます。同じ公開ポートを使い続ける場合は「予約済みの固定ポート」を選びます。
 

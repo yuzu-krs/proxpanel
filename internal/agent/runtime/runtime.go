@@ -10,6 +10,7 @@ type InstallOptions struct {
 	DockerOnly     bool
 	ServerID       string
 	TemplateSlug   string
+	JavaMajor      int
 	DataDir        string
 	Image          string
 	Script         string
@@ -21,6 +22,7 @@ type StartOptions struct {
 	DockerOnly      bool
 	ServerID        string
 	TemplateSlug    string
+	JavaMajor       int
 	DataDir         string
 	Image           string
 	Workdir         string

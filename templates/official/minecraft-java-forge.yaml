@@ -11,17 +11,8 @@ metadata:
   tags: ["minecraft", "java", "forge", "modded"]
 
 runtime:
+  manage_java: true
   default_image: "eclipse-temurin:21-jre-jammy"
-  image_rules:
-    - match_variable: "MC_VERSION"
-      pattern: "^(1\\.20\\.[5-9]|1\\.2[1-9](\\.\\d+)?)$"
-      image: "eclipse-temurin:21-jre-jammy"
-    - match_variable: "MC_VERSION"
-      pattern: "^(1\\.17|1\\.18|1\\.19|1\\.20(\\.[0-4])?)(\\.\\d+)?$"
-      image: "eclipse-temurin:17-jre-jammy"
-    - match_variable: "MC_VERSION"
-      pattern: "^1\\.(12|16)(\\.\\d+)?$"
-      image: "eclipse-temurin:8-jre-jammy"
   workdir: "/data"
   command:
     - "java"
@@ -106,12 +97,15 @@ config_files:
       max-players: "{{MAX_PLAYERS}}"
 
 install:
+  use_runtime_image: true
   image: "eclipse-temurin:21-jre-jammy"
   packages: ["curl", "ca-certificates"]
   timeout_seconds: 900
   script: |
     #!/bin/sh
     set -eu
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends ca-certificates curl
     cd /mnt/server
     FULL="${MC_VERSION}-${FORGE_VERSION}"
     curl -fsSL "https://maven.minecraftforge.net/net/minecraftforge/forge/${FULL}/forge-${FULL}-installer.jar" -o forge-installer.jar

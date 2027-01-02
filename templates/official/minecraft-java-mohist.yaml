@@ -3,14 +3,15 @@ kind: GameTemplate
 
 metadata:
   slug: minecraft-java-mohist
-  name: "Minecraft Java - Mohist (1.20.1)"
+  name: "Minecraft Java - Mohist"
   game_category: minecraft-java
   version: "1.0.0"
   author: "Proxpanel Official"
-  description: "Forge MOD と Bukkit / Spigot プラグインを併用できる Minecraft 1.20.1 用サーバー。Java 17 が必要です。"
+  description: "Forge MOD と Bukkit / Spigot プラグインを併用できる Minecraft サーバー。"
   tags: ["minecraft", "java", "mohist", "forge", "plugin"]
 
 runtime:
+  manage_java: true
   default_image: "eclipse-temurin:17-jre-jammy"
   workdir: "/data"
   command: ["java", "-Xms128M", "-Xmx{{SERVER_MEMORY_MB}}M", "-jar", "server.jar", "nogui"]
@@ -33,6 +34,14 @@ ports:
     default_tunnel_enabled: true
 
 variables:
+  - key: MC_VERSION
+    name: "Minecraft バージョン"
+    type: enum
+    options: ["1.20.1", "1.20.2", "1.16.5"]
+    default: "1.20.1"
+    required: true
+    user_viewable: true
+    user_editable: true
   - key: EULA
     name: "Minecraft EULA 同意"
     type: boolean
@@ -64,6 +73,7 @@ config_files:
       max-players: "{{MAX_PLAYERS}}"
 
 install:
+  use_runtime_image: true
   image: "eclipse-temurin:17-jre-jammy"
   timeout_seconds: 600
   script: |
@@ -71,7 +81,14 @@ install:
     cd /mnt/server
     tmp=$(mktemp)
     trap 'rm -f "$tmp"' EXIT
-    url="https://api.mohistmc.com/project/mohist/1.20.1/builds/1060/download"
+    version=${MC_VERSION:-1.20.1}
+    case "$version" in
+      1.20.1) build=1060; checksum=136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f ;;
+      1.20.2) build=174; checksum=b14e7319968829926e7db94913732df0f11f55684c6f6f50e7be6c19e87a5544 ;;
+      1.16.5) build=362; checksum=fbc20c8f5d5c981d3ef4aa2006e641a01f21506f0cd70040b9d0d9112b7d8e86 ;;
+      *) echo "Unsupported Mohist Minecraft version: $version" >&2; exit 1 ;;
+    esac
+    url="https://api.mohistmc.com/project/mohist/$version/builds/$build/download"
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 300 "$url" -o "$tmp"
-    printf '%s  %s\n' '136a7f82f1108bfaaec89b3fd04f6197962dad10833d0826a18877737d67d64f' "$tmp" | sha256sum -c
+    printf '%s  %s\n' "$checksum" "$tmp" | sha256sum -c
     install -m 0644 "$tmp" server.jar

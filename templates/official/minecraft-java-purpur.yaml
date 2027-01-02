@@ -11,6 +11,7 @@ metadata:
   tags: ["minecraft", "java", "purpur", "plugin"]
 
 runtime:
+  manage_java: true
   default_image: "eclipse-temurin:21-jre-jammy"
   workdir: "/data"
   command: ["java", "-Xms128M", "-Xmx{{SERVER_MEMORY_MB}}M", "-jar", "server.jar", "--nogui"]

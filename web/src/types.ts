@@ -123,7 +123,7 @@ export interface TemplateSpec {
     description: string;
     tags?: string[];
   };
-  runtime?: { docker_only?: boolean; architecture?: string };
+  runtime?: { docker_only?: boolean; architecture?: string; manage_java?: boolean };
   ports: TemplatePortSpec[];
   variables: TemplateVariable[];
 }
